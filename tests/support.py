@@ -1,5 +1,6 @@
 """Run the real CLI outside the checkout with throwaway Git repositories."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -44,7 +45,7 @@ class LocalProject(unittest.TestCase):
         self.git(repo, "commit", "-qm", "Fixture change")
         return self.git(repo, "rev-parse", "HEAD")
 
-    def cli(self, *args, cwd=None, status=0, **env):
+    def cli(self, *args, cwd=None, status=0, timeout=60, **env):
         result = subprocess.run(
             ["connive", *map(str, args)],
             cwd=cwd or self.root,
@@ -52,7 +53,7 @@ class LocalProject(unittest.TestCase):
             text=True,
             capture_output=True,
             check=False,
-            timeout=60,
+            timeout=timeout,
         )
         self.assertEqual(result.returncode, status, (result.stdout, result.stderr))
         return result
@@ -83,3 +84,33 @@ class LocalProject(unittest.TestCase):
             for path in self.source.rglob("*")
             if path.is_file() and not path.is_symlink()
         }
+
+
+class EvaluationProject(LocalProject):
+    """Create a real, replayed local delivery for a later evaluation."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_dir = self.root / "evaluation run"
+        self.team = self.run_dir / "_seed"
+        self.engine = self.team / "examples/query-engine/engine.py"
+        self.suite = self.root / "private suite"
+        self.suite.mkdir()
+
+    def prepare(self):
+        self.cli("prepare", self.config, "--run-dir", self.run_dir)
+
+    def export(self):
+        self.save(self.team)
+        self.cli("export", self.run_dir)
+
+    def optimized(self):
+        self.prepare()
+        self.fixture("optimize.py", self.team)
+        self.export()
+
+    def record(self, name):
+        return json.loads((self.run_dir / (name + ".json")).read_bytes())
+
+    def history(self):
+        return [json.loads(line) for line in (self.run_dir / "events.jsonl").read_text().splitlines()]

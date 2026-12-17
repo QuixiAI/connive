@@ -7,20 +7,26 @@ from ..preflight import invoke_pack
 from .gitea import Forge
 
 
-def suite(forge: Forge, head: str, commands: list[str]) -> dict:
+def archive_objects(listing: bytes) -> dict[str, str]:
+    """Describe the complete tree independently of git archive's export attributes."""
     objects = {}
     size = 0
-    for entry in forge.server_git("ls-tree", "-rlz", head).split(b"\0"):
+    for entry in listing.split(b"\0"):
         if not entry:
             continue
         metadata, path = entry.split(b"\t", 1)
-        _, kind, oid, length = metadata.split()
+        mode, kind, oid, length = metadata.split()
         if kind != b"blob":
-            raise ConniveError("ci", "The simulation does not initialize submodules")
-        objects[os.fsdecode(path)] = oid.decode("ascii")
+            raise ConniveError("ci", "The offline CI service does not initialize submodules")
+        objects[os.fsdecode(path)] = (mode + b":" + oid).decode("ascii")
         size += int(length)
     if size > 128 * 1024**2:
-        raise ConniveError("ci", "The checked tree exceeds the simulation's 128 MiB limit")
+        raise ConniveError("ci", "The checked tree exceeds the offline CI service's 128 MiB limit")
+    return objects
+
+
+def suite(forge: Forge, head: str, commands: list[str]) -> dict:
+    objects = archive_objects(forge.server_git("ls-tree", "-rlz", head))
     archive = forge.server_git("archive", "--format=tar", head)
     forge.stack.start("ci")
     reply = forge.stack.request("ci", {"commands": commands, "objects": objects}, archive)

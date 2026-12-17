@@ -25,9 +25,9 @@ bash examples/query-engine/pull-images.sh
 bash examples/query-engine/demo.sh --team
 ```
 
-The demo creates a small, disposable Git repository, runs the team and checks
-the replay using the original 54 cases and fixed benchmark outside the team's
-repository. The script prints the run directory and leaves the evidence there.
+The demo creates a small, disposable Git repository and uses `--evaluate`
+to measure the baseline and replay using the same original 54 cases and fixed
+benchmark. The script prints the run directory and leaves the evidence there.
 Keep the directory private. It includes Git history and project instructions.
 
 Run the underlying CLI against this checkout with the following commands.
@@ -39,15 +39,18 @@ benchmark in Docker. Use a trusted repository, configuration and scenario.
 run="$(mktemp -d)/run"
 connive run examples/query-engine/connive.yaml \
   --simulate examples/query-engine/simulation.json \
-  --run-dir "$run" --json
+  --run-dir "$run" --evaluate --json
 python3 -I examples/query-engine/check.py "$run/replay"
 cat "$run/team.json"
+cat "$run/evaluation.json"
 cat "$run/debrief.md"
 ```
 
 ## What happens
 
-1. The runner validates the plan and scenario. It imports the pack's prepared
+1. The runner validates the plan and scenario. With `--evaluate` it checks
+   the original base and records its measurements in `baseline.json`.
+   It imports the pack's prepared
    `_seed` from a local Git bundle into a new private Gitea repository. It
    verifies the seed SHA and protects `main` against direct pushes.
 2. A fresh CI service verifies the Git blob IDs and runs the full commands on
@@ -68,6 +71,9 @@ cat "$run/debrief.md"
    services and checks for remaining resources. Only then does the existing
    [local delivery lifecycle](projects.md#run-records) strip the workflow
    and replay the resulting patch.
+6. With `--evaluate`, the [independent evaluator](evaluation.md) checks the
+   patch again in a fresh checkout and compares it with the pinned baseline.
+   Without the flag, use `connive evaluate "$run"` after export.
 
 ## Inspect the PR after shutdown
 
@@ -137,9 +143,9 @@ project="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["p
 docker compose -p "$project" -f "$run/simulation.compose.json" down --volumes
 ```
 
-Use a disposable host for untrusted code. The demonstration exercises
-coordination and delivery. A scripted approval and passing project tests
-cannot establish an independent quality verdict.
+Use a disposable host for untrusted code. Review and team CI govern the
+internal merge. The independent verdict grades the exported patch and
+leaves it available on a failed check or missed target.
 
 ## Run the tests
 

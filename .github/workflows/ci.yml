@@ -46,6 +46,8 @@ jobs:
           bash examples/query-engine/pull-images.sh
       - name: Exercise real internal PRs, offline checks, replay and termination
         run: python -m unittest tests.docker_integration -v
+      - name: Verify independent grading and held-out checks
+        run: python -m unittest tests.docker_evaluation -v
 
   python:
     runs-on: ubuntu-latest

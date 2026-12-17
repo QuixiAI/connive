@@ -31,11 +31,14 @@ def valid_hex(value: object, *lengths: int) -> TypeGuard[str]:
 
 
 def write_record(path: Path, data: dict) -> None:
+    write_text(path, json.dumps(data, indent=2, sort_keys=True, allow_nan=False) + "\n")
+
+
+def write_text(path: Path, text: str) -> None:
     fd, name = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(data, stream, indent=2, sort_keys=True)
-            stream.write("\n")
+            stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(name, path)
@@ -82,6 +85,7 @@ class Run:
     manifest_sha256: str | None = None
     team_head: str | None = None
     team_sha256: str | None = None
+    baseline_sha256: str | None = None
 
     @classmethod
     def resume(cls, path: Path, *, start_team: bool = False) -> "Run":
@@ -102,6 +106,10 @@ class Run:
         )
         if state.get("stage") in ("preparing", "running") or state.get("status") not in allowed:
             raise ConniveError("run", "The run has no completed preparation or successful team integration")
+        return cls.from_state(path, state)
+
+    @classmethod
+    def from_state(cls, path: Path, state: dict) -> "Run":
         run_id, checksum = state.get("run_id"), state.get("manifest_sha256")
         if not valid_hex(run_id, 32) or not valid_hex(checksum, 64):
             raise ConniveError("run", "Missing completed preparation. Prepare a new run")
@@ -111,7 +119,10 @@ class Run:
         team_digest = state.get("team_sha256")
         if team_digest is not None and not valid_hex(team_digest, 64):
             raise ConniveError("run", "Invalid team record digest in state.json")
-        return cls(path, run_id, checksum, team_head, team_digest)
+        baseline_digest = state.get("baseline_sha256")
+        if baseline_digest is not None and not valid_hex(baseline_digest, 64):
+            raise ConniveError("run", "Invalid baseline record digest in state.json")
+        return cls(path, run_id, checksum, team_head, team_digest, baseline_digest)
 
     def record(self, status: str, **details: object) -> None:
         event = {
@@ -126,6 +137,8 @@ class Run:
             event["team_head"] = self.team_head
         if self.team_sha256:
             event["team_sha256"] = self.team_sha256
+        if self.baseline_sha256:
+            event["baseline_sha256"] = self.baseline_sha256
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
         fd = os.open(self.path / "events.jsonl", flags, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as history:

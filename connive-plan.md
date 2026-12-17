@@ -6,7 +6,7 @@
 
 Build a reliable way to run one job first. Then measure when collaboration pays off, give the operator more control and use the evidence to decide how to staff future jobs. The long-term goal is a research and engineering team that learns across sessions.
 
-**Status — PRs 1–3.** The [offline project CLI](docs/projects.md) implements `init`, `plan`, `prepare` and `export` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The [two-worker runner](docs/simulated-team.md) adds `run --simulate`, with scripted decisions, a private Gitea review, isolated CI and local patch replay. Live model execution and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
+**Status — PRs 1–4.** The [offline project CLI](docs/projects.md) implements `init`, `plan`, `prepare` and `export` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The [two-worker runner](docs/simulated-team.md) adds `run --simulate`, with scripted decisions, a private Gitea review, isolated CI and local patch replay. The [independent evaluator](docs/evaluation.md) checks a completed export or measures the baseline before team startup with `--evaluate`. Live model execution and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
 
 ## Release order
 
@@ -43,12 +43,13 @@ python3 -m unittest discover -s tests -v
 
 The offline tests use a local repository in place of Gitea. They cover a scripted optimization, a wrong change and an unchanged tree. The CLI compares delivered and replayed tree IDs. Separate fixture tests check correctness.
 
-**Reproduce PR 3.** With a local Docker engine, download the two pinned images once. The [runner walkthrough](docs/simulated-team.md) explains how to inspect the review and merge after shutdown.
+**Reproduce PRs 3 and 4.** With a local Docker engine, download the two pinned images once. The [runner walkthrough](docs/simulated-team.md) explains how to inspect the review, merge and assessment after shutdown.
 
 ```bash
 bash examples/query-engine/pull-images.sh
 bash examples/query-engine/demo.sh --team
 python3 -m unittest tests.docker_integration -v
+python3 -m unittest tests.docker_evaluation -v
 ```
 
 Use an unmetered local test model or a simulated model endpoint for early integration tests. Defer paid runs until the runner enforces the operator's limits. Repeat the two-worker test with a real model before declaring phase 1 complete.
@@ -84,8 +85,9 @@ connive plan connive.yaml
 connive prepare connive.yaml --run-dir /path/to/new-run
 # Make and commit a local change in /path/to/new-run/_seed
 connive export /path/to/new-run
+connive evaluate /path/to/new-run --json
 # Alternatively, run a scripted team in a fresh directory
-connive run connive.yaml --simulate scenario.json --run-dir /path/to/team-run
+connive run connive.yaml --simulate scenario.json --run-dir /path/to/team-run --evaluate
 # Future live runner commands
 connive run connive.yaml
 connive status <run-id>
@@ -161,7 +163,7 @@ flowchart TD
 
 ### The run record
 
-Give every attempt its own directory, including attempts that fail before a worker starts. The CLI, experiments and eventual dashboard should read the same records. The [offline run layout](docs/projects.md#run-records) includes delivery evidence in `delivery.json`. Simulations add `simulation.compose.json` and `team.json` with the actual PR, review, checks and teardown result. The full layout below adds evaluation, supervision and accounting in later PRs.
+Give every attempt its own directory, including attempts that fail before a worker starts. The CLI, experiments and eventual dashboard should read the same records. The [offline run layout](docs/projects.md#run-records) includes delivery evidence in `delivery.json`. Simulations add `simulation.compose.json` and `team.json` with the actual PR, review, checks and teardown result. Evaluated runs record `baseline.json` when measured, `evaluation.json` and individual assessments under `evaluations/`. Supervision, checkpoints and accounting remain future work.
 
 ```text
 runs/<run-id>/

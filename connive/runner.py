@@ -12,6 +12,8 @@ from typing import NotRequired, TypedDict
 from .config import Project
 from .delivery import export_run
 from .errors import ConniveError
+from .evaluation.service import before_team, evaluate_run
+from .evaluation.suite import Options
 from .orchestration.checks import gates, suite
 from .orchestration.gitea import Forge, seed_bundle
 from .orchestration.scenario import Scenario
@@ -279,7 +281,12 @@ class Attempt:
 
 
 def simulate(
-    project: Project, scenario_path: Path, requested: Path, *, progress: Callable[[str], None] | None = None
+    project: Project,
+    scenario_path: Path,
+    requested: Path,
+    *,
+    progress: Callable[[str], None] | None = None,
+    evaluation: Options | None = None,
 ) -> dict:
     scenario = Scenario.load(scenario_path, project)
     profile = {
@@ -291,14 +298,25 @@ def simulate(
         "actions": False,
         "scenario_sha256": hashlib.sha256(json.dumps(asdict(scenario), sort_keys=True).encode()).hexdigest(),
     }
+    if evaluation:
+        profile["evaluation"] = {
+            "source": "external" if evaluation.suite else "pinned_base",
+            "timeout_seconds": evaluation.timeout_seconds,
+        }
     prepared = prepare(project, requested, simulation=profile)
     root = Path(prepared["run_dir"])
     with locked(root):
         run = Run.resume(root, start_team=True)
         with run.operation("running"):
+            if evaluation:
+                failure = before_team(run, evaluation, progress)
+                if failure:
+                    return {"status": "failed", "run_dir": str(root), "evaluation": failure}
             attempt = Attempt(run, scenario, progress)
             attempt.execute()
             run.team_sha256 = digest(root / "team.json")
             run.record("integrated")
     delivery = export_run(root)
+    if evaluation:
+        delivery["evaluation"] = evaluate_run(root, evaluation, progress)
     return {**delivery, "run_dir": str(root), "team": attempt.report}

@@ -18,6 +18,10 @@ def serve(handler: Callable[[dict, BinaryIO], dict]) -> None:
                 except Exception:  # noqa: BLE001 - private subprocess diagnostic boundary
                     # Only return a failure marker. Request bodies include service credentials.
                     reply = {"error": True}
+                # The relay half-closes each request. Drain any unread tar padding
+                # before replying so closing the Unix socket cannot reset the peer.
+                while incoming.read(64 * 1024):
+                    pass
                 connection.sendall(json.dumps(reply).encode())
 
 

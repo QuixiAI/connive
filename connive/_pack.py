@@ -218,12 +218,45 @@ def gates(request: dict) -> dict:
     return snapshot.result
 
 
+def evaluate(request: dict) -> dict:
+    """Let the hook drive the checks while the controller owns the isolated Docker session."""
+    cfg = load_config_file(
+        PACK, params={"network": "offline", "model_route": False, "delivery_enabled": False}
+    )
+
+    def run_check(argv: list[str]) -> subprocess.CompletedProcess:
+        # Never invoke the default bind-mounted Docker command. Only ask for
+        # an approved script, then return its actual process status to the hook.
+        if argv[3:5] != ["--network", "none"] or argv[-4] != "-lc" or argv[-5] != request["image"]:
+            raise ValueError("unexpected evaluation policy")
+        print(json.dumps({"check": argv[-1]}), flush=True)
+        status = json.loads(sys.stdin.readline())["exit_code"]
+        return subprocess.CompletedProcess(argv, status, "", "")
+
+    (report,) = cfg.run_lifecycle(
+        "evaluate",
+        {
+            "task_out": str(Path.cwd()),
+            "commands": request["commands"],
+            "image": request["image"],
+            "acceptance_timeout": request["timeout"],
+            "model_route": False,
+            "private_dir": "",
+            "docker": "docker",
+            "runner": run_check,
+        },
+    )
+    return report
+
+
 if __name__ == "__main__":
-    request = json.load(sys.stdin)
+    request = json.loads(sys.stdin.readline())
     if request == {"operation": "export"}:
         result = export()
     elif request.get("operation") == "gates":
         result = gates(request)
+    elif request.get("operation") == "evaluate":
+        result = evaluate(request)
     else:
         result = prepare(**request)
     print(json.dumps(result))

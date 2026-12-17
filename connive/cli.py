@@ -10,6 +10,10 @@ from . import __version__
 from .config import DEFAULT_CONFIG, load_project
 from .delivery import export_run
 from .errors import ConniveError
+from .evaluation.report import describe
+from .evaluation.service import evaluate_run
+from .evaluation.suite import DEFAULT_TIMEOUT, Options
+from .evaluation.verdict import EXIT_CODES
 from .preflight import Plan, plan_project
 from .runner import simulate
 from .runs import prepare
@@ -41,7 +45,24 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--run-dir", type=Path, required=True, help="New directory outside the source")
     export = sub.add_parser("export", help="Freeze committed main, export a local patch and verify replay")
     export.add_argument("run_dir", type=Path)
-    for command in (plan, prep, run, export):
+    evaluate = sub.add_parser("evaluate", help="Check an exported patch against a trusted baseline offline")
+    evaluate.add_argument("run_dir", type=Path)
+    run.add_argument(
+        "--evaluate", action="store_true", help="Measure a baseline and independently score the replay"
+    )
+    for command in (run, evaluate):
+        command.add_argument(
+            "--suite",
+            type=Path,
+            help="External directory containing trusted check.py and optional benchmark.py",
+        )
+        command.add_argument(
+            "--evaluation-timeout",
+            type=int,
+            metavar="SECONDS",
+            help=f"Separate allowance for each measurement phase (default {DEFAULT_TIMEOUT})",
+        )
+    for command in (plan, prep, run, export, evaluate):
         command.add_argument(
             "--json", action="store_true", help="Write one JSON document, including on failure"
         )
@@ -83,6 +104,9 @@ def show_plan(plan: Plan) -> None:
 
 def show_progress(phase: str) -> None:
     message = {
+        "evaluating": "Checking the export and replaying the patch independently",
+        "baseline": "Measuring the pinned baseline in isolated containers",
+        "candidate": "Checking and measuring the replay with the original trusted scripts",
         "services_starting": "Starting a private Gitea repository",
         "seeded": "Checking the pinned base and prepared repository",
         "clock_started": "Starting the scripted team",
@@ -101,7 +125,7 @@ def show_result(result: dict) -> None:
         print(
             f"Internal PR #{pr['number']} opened by {pr['author']}, reviewed and merged by {pr['merged_by']}"
         )
-        print("All checks passed. Services removed. No inference.")
+        print("Team CI passed. Services removed. No inference.")
     if result["status"] == "prepared":
         print(f"Prepared {result['run_dir']}\nBase commit  {result['base_sha']}")
         print(f"Team checkout  {result['team_dir']}\nCommit changes on its main branch before export.")
@@ -109,12 +133,19 @@ def show_result(result: dict) -> None:
     print("No changes" if result["status"] == "no_changes" else "Local patch delivered")
     print(f"Team commit  {result['team_head']}\nDelivered    {result['delivered_head']}")
     print(f"Replay tree  {result['replay_tree']} (verified)")
-    print(f"result.patch  {result['patch_bytes']} bytes, {len(result['changed_files'])} changed files")
+    print(f"result.patch  {result['patch_bytes']} bytes\nFiles changed {len(result['changed_files'])}")
     print(f"SHA-256      {result['patch_sha256']}\nSee debrief.md for reproduction commands.")
 
 
 def _interrupt(signum: int, frame: object) -> None:
     raise KeyboardInterrupt
+
+
+def evaluation_options(args: argparse.Namespace) -> Options:
+    seconds = args.evaluation_timeout
+    if seconds is not None and not 1 <= seconds <= 3600:
+        raise ConniveError("configuration", "Use an evaluation timeout from 1 to 3600 seconds")
+    return Options(args.suite, DEFAULT_TIMEOUT if seconds is None else seconds)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -130,21 +161,34 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 show_plan(plan)
         else:
+            progress = None if args.json else show_progress
             if args.command == "prepare":
                 result = prepare(load_project(args.config), args.run_dir)
+            elif args.command == "evaluate":
+                result = evaluate_run(args.run_dir, evaluation_options(args), progress)
             elif args.command == "run":
+                if not args.evaluate and (args.suite or args.evaluation_timeout is not None):
+                    raise ConniveError("configuration", "Use --evaluate with --suite or --evaluation-timeout")
                 result = simulate(
                     load_project(args.config),
                     args.simulate,
                     args.run_dir,
-                    progress=None if args.json else show_progress,
+                    progress=progress,
+                    evaluation=evaluation_options(args) if args.evaluate else None,
                 )
             else:
                 result = export_run(args.run_dir)
+            assessment = result if args.command == "evaluate" else result.get("evaluation")
             if args.json:
                 print(json.dumps(result, indent=2))
             else:
-                show_result(result)
+                if args.command != "evaluate" and result["status"] != "failed":
+                    show_result(result)
+                if assessment:
+                    print(describe(assessment))
+                    print(f"Evidence     {args.run_dir / 'evaluation.json'}")
+            if assessment:
+                return EXIT_CODES[assessment["verdict"]]
         return 0
     except KeyboardInterrupt:
         error = ConniveError("interrupted", "Interrupted")

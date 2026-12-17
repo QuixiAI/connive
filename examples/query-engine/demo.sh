@@ -26,7 +26,7 @@ fixture_git -C "$source_repo" commit -qm "Query engine baseline"
 
 connive plan "$config"
 if [[ ${1:-} == --team ]]; then
-    connive run "$config" --simulate "$fixture/simulation.json" --run-dir "$run"
+    connive run "$config" --simulate "$fixture/simulation.json" --run-dir "$run" --evaluate
 else
     connive prepare "$config" --run-dir "$run"
     python3 -I "$fixture/optimize.py" "$run/_seed"
@@ -36,9 +36,11 @@ fi
 
 # Check the result from outside the team repository, with the same fixed workload.
 python3 -I "$fixture/check.py" "$run/replay"
-echo "Baseline"
-python3 -I "$fixture/benchmark.py" "$source_repo"
-echo "Replayed optimization"
-python3 -I "$fixture/benchmark.py" "$run/replay"
+if [[ ${1:-} != --team ]]; then
+    echo "Baseline"
+    python3 -I "$fixture/benchmark.py" "$source_repo"
+    echo "Replayed optimization"
+    python3 -I "$fixture/benchmark.py" "$run/replay"
+fi
 test -z "$(fixture_git -C "$source_repo" status --porcelain)"
 echo "Reproduction instructions: $run/debrief.md"

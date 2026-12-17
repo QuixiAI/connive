@@ -128,13 +128,18 @@ def local_socket() -> str:
 
 
 class Stack:
-    def __init__(self, run_id: str, directory: Path):
+    def __init__(self, run_id: str, directory: Path, *, ci_only: bool = False):
         self.name = "connive-" + run_id
         self.directory = directory
-        self.spec = json.dumps(profile(), indent=2).encode()
+        self.ci_only = ci_only
+        spec = profile()
+        if ci_only:
+            spec = {"services": {"ci": spec["services"]["ci"]}}
+        self.spec = json.dumps(spec, indent=2).encode()
         self.host = ""
         self.deadline = time.monotonic() + 180
         self.ids: dict[str, str] = {}
+        self.image_ids: dict[str, str] = {}
         self.started = False
         self.env = docker_env()
 
@@ -201,13 +206,14 @@ class Stack:
         )
         system, cpus, memory = info.split()
         if system != b"linux" or int(memory) < 2 * 1024**3 or int(cpus) < 2:
-            raise ConniveError("docker", "The simulator requires a Linux engine with 2 CPUs and 2 GiB")
-        for image in (GITEA, PYTHON):
+            raise ConniveError("docker", "Use a Linux engine with 2 CPUs and 2 GiB")
+        for image in (PYTHON,) if self.ci_only else (GITEA, PYTHON):
             self.docker("image", "inspect", image, error=f"Missing local image. Run docker pull {image}")
         config = self.compose("config", "--format", "json", error="Cannot render the simulation Compose file")
         rendered = json.loads(config)
         if (
-            not rendered["networks"]["default"]["internal"]
+            (not self.ci_only and not rendered["networks"]["default"]["internal"])
+            or (self.ci_only and set(rendered["services"]) != {"ci"})
             or rendered["services"]["ci"]["network_mode"] != "none"
             or any(
                 s.get("volumes") or s.get("ports") or s.get("privileged")
@@ -217,7 +223,8 @@ class Stack:
             raise ConniveError("isolation", "Unsafe simulation Compose configuration")
         if self.resources():
             raise ConniveError("docker", "Refusing to reuse existing Compose resources")
-        (self.directory / "simulation.compose.json").write_bytes(self.spec)
+        if not self.ci_only:
+            (self.directory / "simulation.compose.json").write_bytes(self.spec)
 
     def start(self, *services: str) -> None:
         self.started = True
@@ -290,6 +297,8 @@ class Stack:
             )
         if not internal:
             raise ConniveError("isolation", f"Unsafe network for {name}")
+        if self.image_ids.setdefault(name, instance["Image"]) != instance["Image"]:
+            raise ConniveError("isolation", f"The container image changed between {name} invocations")
 
     def execute(self, service: str, *args: str, data: bytes = b"", timeout: float = 60) -> bytes:
         return self.docker(
@@ -302,7 +311,7 @@ class Stack:
             error=f"Internal {service} operation failed",
         )
 
-    def request(self, service: str, request: dict, payload: bytes = b"") -> dict:
+    def request(self, service: str, request: dict, payload: bytes = b"", *, timeout: float = 900) -> dict:
         raw = self.execute(
             service,
             "python3",
@@ -311,7 +320,7 @@ class Stack:
             "-c",
             RELAY,
             data=json.dumps(request).encode() + b"\n" + payload,
-            timeout=900,
+            timeout=timeout,
         )
         try:
             result = json.loads(raw)

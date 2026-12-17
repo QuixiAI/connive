@@ -6,6 +6,8 @@ template, prepare a private checkout and export a replayed patch. The commands
 in this guide never launch Docker, call a model, execute the project's
 verification commands or publish a branch. To run checks and a real internal
 PR with two scripted workers, see [simulated teams](simulated-team.md).
+To grade a completed export separately in Docker, follow the
+[independent evaluation guide](evaluation.md).
 
 ## Install and plan
 
@@ -135,8 +137,9 @@ keys, YAML aliases and invalid types fail validation.
 
 The example's test command checks 54 cases against a reference implementation.
 The benchmark reports the median of seven timed samples of a fixed, seeded
-workload. Wall-clock results depend on the host. The target is an input to
-the plan. No score is assigned.
+workload. The timer includes the request and response between processes.
+Wall-clock results depend on the host. Planning and export leave scoring
+to the independent evaluator.
 
 ```bash
 python3 examples/query-engine/check.py

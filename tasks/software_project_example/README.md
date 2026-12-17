@@ -6,6 +6,9 @@ below describe using the pack directly.
 The [scripted team runner](../../docs/simulated-team.md) uses this pack's
 prepare and export hooks and invokes `ci_gate` and `peer_review` on snapshots
 from a private Gitea instance. It requires peer review for every path.
+The [independent evaluator](../../docs/evaluation.md) drives this pack's
+`evaluate` hook with a fresh verified checkout. It supplies an offline runner
+that isolates each trusted check and keeps the final model route closed.
 
 [`skill_pack.py`](skill_pack.py) is an example of a pack for a team that works
 on a real repository rather than a benchmark task: it imports the repository's

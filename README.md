@@ -7,7 +7,7 @@ on tasks, share findings and review changes in a private development environment
 You can run one worker or a team using Codex, Claude Code, Copilot or Pi.
 
 **Available today** — plan a local project, [run two scripted workers](docs/simulated-team.md)
-and replay a reviewed patch without inference. You can also run
+and [independently evaluate the patch](docs/evaluation.md) without inference. You can also run
 [ProgramBench](tasks/programbench/README.md) or
 [DeepSWE-Hard](tasks/deepswe/README.md), or explore the
 [example project pack](tasks/software_project_example/README.md).
@@ -50,11 +50,25 @@ bash examples/query-engine/pull-images.sh
 bash examples/query-engine/demo.sh --team
 ```
 
-Two isolated workers use a local scripted endpoint. One claims the mission
-and submits a change. The other reviews it and merges after CI passes. The
-runner removes the stack, exports the patch and checks replay. See the
-[simulation guide](docs/simulated-team.md) for the `connive run` command,
-what is simulated and how to inspect the evidence. No provider key is needed.
+The demo measures a baseline before either worker starts. One worker claims
+the mission and submits a change. The other reviews it and merges after CI
+passes. After teardown, the evaluator checks the replay against the original
+tests and compares throughput with the 1.30× target. See the
+[simulation guide](docs/simulated-team.md) for the `connive run --evaluate`
+workflow. No provider key is needed.
+
+### Evaluate an existing export
+
+Use the run directory printed by the offline demo. The evaluator requires
+the Docker setup above and works without starting a team.
+
+```bash
+connive evaluate /path/to/run --json
+```
+
+The [evaluation guide](docs/evaluation.md) covers trusted scripts, private
+checks and exit codes. A faster patch that fails correctness receives
+`failed`. A correct patch below the target receives `missed_target`.
 
 For a model-backed benchmark, follow the [reproduction guide](REPRODUCE.md). It covers the
 Linux host, Docker Compose, model configuration, benchmarks and scoring.

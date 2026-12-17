@@ -217,6 +217,7 @@ def verify_delivery(run: Run, prepared: Preparation, team_tree: str, scratch: Pa
 
 
 def debrief(result: dict) -> str:
+    count = len(result["changed_files"])
     team = ""
     if "team_sha256" in result:
         team = (
@@ -228,7 +229,7 @@ def debrief(result: dict) -> str:
 
 {team}The team commit is `{result["team_head"]}`. Removing the internal CI workflow
 produced `{result["delivered_head"]}`. Replaying {result["patch_bytes"]} bytes
-changed {len(result["changed_files"])} paths and reproduced the delivered tree.
+changed {count} {"path" if count == 1 else "paths"} and reproduced the delivered tree.
 See `delivery.json` for the file list and object IDs. No correctness tests,
 benchmarks or model calls ran during export.
 

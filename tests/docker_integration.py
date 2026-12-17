@@ -86,6 +86,7 @@ class DockerTeamTests(LocalProject):
 
     def test_real_merge_and_exact_replay(self):
         self.dirty_source()
+        self.command.append("--evaluate")
         data = self.execute()
         team = data["team"]
         self.assertEqual(team, self.record("team"))
@@ -119,6 +120,20 @@ class DockerTeamTests(LocalProject):
         self.assertEqual(team["checks"]["baseline"]["commit"], self.base)
         history = self.history()
         phases = [e.get("phase") for e in history]
+        assessment = data["evaluation"]
+        self.assertEqual(assessment, self.record("evaluation"))
+        self.assertEqual(assessment["verdict"], "verified")
+        self.assertEqual(assessment["team_head"], pr["merge_commit"])
+        self.assertEqual(assessment["delivered_head"], data["delivered_head"])
+        self.assertEqual(assessment["patch_sha256"], data["patch_sha256"])
+        self.assertEqual(assessment["baseline"], self.record("baseline"))
+        self.assertTrue(assessment["baseline"]["before_team"])
+        self.assertEqual(assessment["baseline"]["commit"], self.base)
+        self.assertEqual(assessment["candidate"]["tree"], data["replay_tree"])
+        self.assertEqual(assessment["candidate"]["policy"], assessment["baseline"]["policy"])
+        self.assertTrue(assessment["comparison"]["target_met"])
+        self.assertLess(phases.index("baseline_measured"), phases.index("services_starting"))
+        self.assertLess(phases.index("cleanup"), phases.index("candidate"))
         self.assertLess(phases.index("mission_created"), phases.index("worker_awake"))
         self.assertLess(phases.index("reviewed"), phases.index("merged"))
         self.assertLess(phases.index("workers_stopped"), phases.index("main_frozen"))

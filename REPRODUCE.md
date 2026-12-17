@@ -72,6 +72,12 @@ once, then `bash examples/query-engine/demo.sh --team` for the demonstration or
 `python -m unittest tests.docker_integration -v` for the Docker suite. The
 simulator does not need a provider account or benchmark data.
 
+For an [independent assessment](docs/evaluation.md), use `connive evaluate`
+on a completed local export, or include `--evaluate` in a scripted team run.
+The latter measures the pinned base before launching workers. To reproduce
+the verdict tests, run `python -m unittest tests.docker_evaluation -v` after
+the image download.
+
 The benchmark system is organized into three levels, one top-level directory each.
 
 | Directory | Role |
