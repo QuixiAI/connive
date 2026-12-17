@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -23,6 +24,18 @@ def now() -> str:
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def write_binary_patch(run, git_prefix: list, base: str, head: str, patch: Path, env: dict) -> None:
+    """Export a pinned descendant with a checked command runner and explicit Git environment."""
+    run(git_prefix + ["merge-base", "--is-ancestor", base, head], env=env,
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    temporary = patch.with_suffix(patch.suffix + ".tmp")
+    with temporary.open("wb") as stream:
+        run(git_prefix + ["diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv",
+                          base, head, "--"], env=env, stdout=stream, stderr=subprocess.PIPE)
+    temporary.chmod(0o600)
+    temporary.replace(patch)
 
 
 def canonical_hash(value) -> str:

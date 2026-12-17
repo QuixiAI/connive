@@ -1,14 +1,16 @@
 """Measure a fixed workload. Timing varies with the machine and load."""
 
+import argparse
 import json
+from pathlib import Path
 from random import Random
+from runpy import run_path
 from statistics import median
 from time import perf_counter_ns
 
-from engine import totals
 
-
-def benchmark() -> dict:
+def benchmark(engine: Path) -> dict:
+    totals = run_path(str(engine))["totals"]
     rng = Random(41)
     rows = [(rng.randrange(200), rng.randrange(-9, 100)) for _ in range(4096)]
     keys = [rng.randrange(220) for _ in range(256)]
@@ -25,4 +27,8 @@ def benchmark() -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(benchmark()))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tree", type=Path, nargs="?")
+    root = parser.parse_args().tree
+    directory = root / "examples/query-engine" if root else Path(__file__).parent
+    print(json.dumps(benchmark(directory / "engine.py")))

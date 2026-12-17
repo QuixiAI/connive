@@ -11,7 +11,7 @@ import threading
 
 from .attempt import StartGroup, TeamAttempt, egress_network, host_lock, stop_on_signals
 from .networks import allocate_subnets, occupied_subnets
-from .util import check_credentials, git_environment, now, sha256, write_json
+from .util import check_credentials, git_environment, now, sha256, write_binary_patch, write_json
 
 from .prepare import Commands, load_prepared
 from .settings import check_skill_environment
@@ -40,15 +40,8 @@ def scheduling_batches(attempts: list[dict], selected: list[int], limit: int, pa
 def export_patch(commands: Commands, git_prefix: list, base: str, head: str, directory: Path, env=None) -> dict:
     """Export only a pinned committed tree; never stage or commit agent changes."""
     env = git_environment() if env is None else env
-    commands.run(git_prefix + ["merge-base", "--is-ancestor", base, head], env=env,
-                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    temporary = directory / "model.patch.tmp"
-    with temporary.open("wb") as stream:
-        commands.run(git_prefix + ["diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv",
-                                   base, head, "--"], env=env, stdout=stream, stderr=subprocess.PIPE)
-    temporary.chmod(0o600)
-    temporary.replace(directory / "model.patch")
     patch = directory / "model.patch"
+    write_binary_patch(commands.run, git_prefix, base, head, patch, env)
     record = dict(base_commit=base, head_commit=head, patch_sha256=sha256(patch.read_bytes()),
                   tree_id=commands.capture(git_prefix + ["rev-parse", head + "^{tree}"], env=env),
                   patch_bytes=patch.stat().st_size, captured_at=now())

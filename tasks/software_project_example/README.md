@@ -50,8 +50,8 @@ holds the proxy's `/raw-final` route open for them, through the gate file in
 the profile's data directory, so their model calls stay out of the team's
 token budget.
 
-There is no runner for it in this repository. What such a runner has to do
-besides the lifecycle steps:
+The CLI exercises local preparation and delivery. A live project runner will
+also need to handle the following steps.
 
 - Render the stack with `<task_out>/compose.env` and the CI gate, and give the
   Actions runner a Docker daemon of its own (`ACT_RUNNER_DOCKER_SOCKET`, see

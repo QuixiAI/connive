@@ -105,17 +105,34 @@ def _mapping(value: Any, fields: str, name: str) -> dict[str, Any]:
 
 # Only public configuration is rendered. Reject common copy/paste mistakes before
 # a value can reach a prompt, terminal, generated workflow or manifest.
-_CREDENTIAL = re.compile(
-    r"(?i)(?:[a-z][a-z0-9+.-]*://[^\s/]*@|-----BEGIN [\w ]*PRIVATE KEY"
-    r"|\b(?:bearer|basic)\s+[A-Za-z0-9+/_.=-]{8,}|(?:password|passwd|api[_-]?key|token|secret|authorization)"
-    r"\s*[:=]|--[\w-]*(?:token|password|passwd|key|secret|auth)\s+|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[\w-]{8,})"
+_SECRET_VALUE = re.compile(
+    r"(?i)(?:\b[a-z][a-z0-9+.-]{0,31}://[^\s/]*@|-----BEGIN [\w ]*PRIVATE KEY"
+    r"|\b(?:bearer|authorization\s*:\s*basic)\s+[A-Za-z0-9+/_.=-]{8,}"
+    r"|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[\w-]{8,})"
 )
+_CREDENTIAL_OPTION = re.compile(
+    r"(?i)(?:password|passwd|api[_-]?key|token|secret|authorization)\s*[:=]"
+    r"|--[\w-]{0,64}(?:token|password|passwd|key|secret|auth)\s+"
+)
+_SECRET_ASSIGNMENT = re.compile(
+    r"""(?i)^\s*(?:export\s+)?["']?(?:[\w.-]+[_-])?(?:password|passwd|api[_-]?key|token|secret|authorization)"""
+    r"""["']?\s*[:=]\s*["']?[a-z0-9_./+=-]{8,}(?:["',\s]|$)"""
+)
+
+
+def contains_credential(text: str) -> bool:
+    return bool(_SECRET_VALUE.search(text) or _CREDENTIAL_OPTION.search(text))
+
+
+def contains_secret_literal(line: str) -> bool:
+    """Look for likely values in a diff, allowing references to credential options in code."""
+    return bool(_SECRET_VALUE.search(line) or _SECRET_ASSIGNMENT.match(line))
 
 
 def _text(value: Any, field: str) -> str:
     if not isinstance(value, str) or not value.strip() or not value.isprintable():
         raise ConniveError("configuration", f"{field} must be a nonempty single line of text")
-    if _CREDENTIAL.search(value):
+    if contains_credential(value):
         raise ConniveError("configuration", f"Remove credentials from {field}. Use public settings only")
     return value.strip()
 

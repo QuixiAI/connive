@@ -1,9 +1,10 @@
 # Offline projects
 
 The CLI uses the bundled software project pack on a local Git commit. It can
-validate the plan, prepare a disposable seed and render the worker instructions,
-CI workflow and Compose template. It never launches Docker, calls a model,
-runs repository commands or publishes a branch.
+validate the plan, render the worker instructions, CI workflow and Compose
+template, prepare a private checkout and export a replayed patch. It never
+launches Docker, calls a model, executes the project's verification commands
+or publishes a branch.
 
 ## Install and plan
 
@@ -25,6 +26,91 @@ In another local repository with at least one commit, run `connive init`,
 review the generated `connive.yaml` and run `connive plan connive.yaml`.
 `init` uses exclusive creation and leaves an existing file or symlink alone.
 An optional argument names the file to create.
+
+## Reproduce an optimization without workers
+
+Run `bash examples/query-engine/demo.sh` at the Connive root. The script creates a
+small repository in a new temporary directory and leaves it there for inspection.
+It replaces repeated scans with one pass that adds the values for each key.
+The script explicitly runs the original correctness checks and benchmark against
+the replayed implementation. Both use the trusted fixture outside the team checkout.
+Only run those Python commands on code you trust.
+
+To perform the same steps manually using this Connive checkout as the source,
+run the following from its root. Keep the installed environment active.
+
+```bash
+config=examples/query-engine/connive.yaml
+run="$(mktemp -d)/run"
+connive plan "$config"
+connive prepare "$config" --run-dir "$run"
+python3 -I examples/query-engine/optimize.py "$run/_seed"
+git -C "$run/_seed" -c user.name=Fixture -c user.email=fixture@example.org \
+  -c commit.gpgSign=false -c core.hooksPath=/dev/null \
+  commit -qm "Index totals by key" -- examples/query-engine/engine.py
+connive export "$run" --json
+python3 -I examples/query-engine/check.py "$run/replay"
+python3 -I examples/query-engine/benchmark.py
+python3 -I examples/query-engine/benchmark.py "$run/replay"
+cat "$run/debrief.md"
+```
+
+For another repository, change `config` and replace the fixture steps with
+your own edits and commits on `_seed/main` (the `main` branch of `_seed`).
+`prepare` rebuilds the plan and pins the chosen revision. Use a new directory
+outside the source. It must have space for the base history, team checkout,
+temporary export, delivered checkout and replay. Source branches, remotes,
+index and uncommitted edits stay where they are. The source can go offline
+after preparation. Shallow clones keep only the locally available history.
+
+`export` requires clean, committed team work descended from the seed. It
+freezes the team commit in a separate Git repository, invokes the pack's
+export hook with `delivery_enabled=false` and verifies the only removal is the
+generated workflow. The shared DeepSWE diff writer generates a binary-safe patch
+against the original base. Connive applies it to a fresh detached checkout,
+stages the result and compares the resulting Git tree ID to the delivered tree.
+An empty change produces `no_changes` and a zero-byte patch. A nonempty
+`delivered` result confirms exact replay. Correctness still needs separate tests.
+
+## Run records
+
+Both `prepare` and `export` support `--json`. The run directory is private to
+the operator. Keep it in place while the run is active. Only change files in
+`_seed` and avoid concurrent edits during export.
+
+| Path | Contents |
+| --- | --- |
+| `manifest.json` | Resolved plan, run ID, base and seed commits and trees, rendered checksums and preparation digest |
+| `state.json`, `events.jsonl` | Current status and append-only transition history, including the frozen commit and failures |
+| `base.git`, `_seed/` | Private base and writable team repository, with no remote to the source |
+| `prepare.json`, `.seed_git`, `brief_vars.json` | Project pack metadata, local seed location and task variables |
+| `compose.env`, `compose.yaml`, `prompts/`, `shared/` | Generated environment fragment, template and worker instructions for inspection |
+| `_deliver/`, `replay/` | Workflow-free delivery and fresh checkout with the verified patch staged |
+| `delivery.json`, `result.patch`, `debrief.md` | Base, integrated and delivered commits and trees, replay tree, changed paths, SHA-256, patch bytes and standalone reproduction instructions |
+
+For a portable handoff, take `result.patch` and the recorded `base_sha` to
+another clean checkout of that commit. Verify the digest, use
+`git apply --index --binary --whitespace=nowarn /path/to/result.patch` for a
+nonempty patch and compare `git write-tree` with `delivered_tree`. Review the
+contents before sharing anything. The run itself contains private Git history.
+
+### Recovery and boundaries
+
+Failures and handled interruptions are recorded when the run directory is
+writable. After a failed preparation use a new directory. For a failed export,
+fix the reported issue and retry `connive export "$run"`. Once the head is
+frozen, retries require that same commit. Connive refuses to replace existing
+delivery files. After a hard kill, check `state.json` and `events.jsonl` and
+keep any partial files for inspection. Start a new run if the old one has
+partial output. Only `delivered` or `no_changes` marks a completed export.
+
+The CLI blocks edits to internal CI paths, `.gitea/CODEOWNERS`, `.connive/`,
+`.env`, `.env.*`, `*.key` and `*.pem`. It also withholds patches containing
+common token and credential patterns, including deleted lines and context.
+These checks cannot identify arbitrary secrets in text, binary data or history.
+Keep private material out of commits. The local
+checkout is for trusted scripted edits. Running untrusted code will require
+the live runner's isolation and a separate evaluator.
 
 ## Project configuration
 

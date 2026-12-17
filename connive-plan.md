@@ -6,7 +6,7 @@
 
 Build a reliable way to run one job first. Then measure when collaboration pays off, give the operator more control and use the evidence to decide how to staff future jobs. The long-term goal is a research and engineering team that learns across sessions.
 
-**Status — PR 1.** The [offline project CLI](docs/projects.md) implements `init` and `plan` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). Live project execution and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
+**Status — PRs 1 and 2.** The [offline project CLI](docs/projects.md) implements `init`, `plan`, `prepare` and `export` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The [scripted demonstration](examples/query-engine/demo.sh) verifies local patch replay. Live project execution and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
 
 ## Release order
 
@@ -33,13 +33,15 @@ Preserve the upstream baseline alongside the first two pull requests. Document t
 | 7 | Experiment harness | Repeat a one-, two- and four-worker pilot and reproduce the comparison from saved attempts, including failures |
 | 8 | Operator controls | Change direction during a run, verify enforcement of the new policy and trace a delivery approval to one verified revision |
 
-**Start with PRs 1 and 2.** Use a tiny deterministic Git fixture, a sample `connive.yaml` and the inherited validator.
+**Reproduce PRs 1 and 2.** After installing the CLI, run the validator and local fixture.
 
 ```bash
 python3 -m skills check --skill-config tasks/software_project_example/skill_pack.py
+bash examples/query-engine/demo.sh
+python3 -m unittest discover -s tests -v
 ```
 
-The validator passed in a local check. In three disposable Git trials, the existing hooks prepared and exported a scripted change, a wrong change and an unchanged tree. A separate diff and replay step reproduced the exact delivered tree in all three cases. These trials used a local repository in place of Gitea. Turn them into repeatable tests before connecting Docker and live workers.
+The integration tests use a local repository in place of Gitea. They cover a scripted optimization, a wrong change and an unchanged tree. The CLI compares delivered and replayed tree IDs. Separate fixture tests check correctness. PR 3 will connect this lifecycle to the live team.
 
 Use an unmetered local test model or a simulated model endpoint for early integration tests. Defer paid runs until the runner enforces the operator's limits. Repeat the two-worker test with a real model before declaring phase 1 complete.
 
@@ -71,6 +73,9 @@ delivery: local
 ```bash
 connive init
 connive plan connive.yaml
+connive prepare connive.yaml --run-dir /path/to/new-run
+# Make and commit a local change in /path/to/new-run/_seed
+connive export /path/to/new-run
 # Future live runner commands
 connive run connive.yaml
 connive status <run-id>
@@ -146,7 +151,7 @@ flowchart TD
 
 ### The run record
 
-Give every attempt its own directory, including attempts that fail before a worker starts. The CLI, experiments and eventual dashboard should read the same records.
+Give every attempt its own directory, including attempts that fail before a worker starts. The CLI, experiments and eventual dashboard should read the same records. The [offline run layout](docs/projects.md#run-records) includes delivery evidence in `delivery.json`. The full layout below adds evaluation, supervision and accounting in later PRs.
 
 ```text
 runs/<run-id>/

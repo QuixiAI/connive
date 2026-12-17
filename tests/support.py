@@ -68,7 +68,7 @@ class LocalProject(unittest.TestCase):
             timeout=15,
         )
         self.assertEqual(result.returncode, status, (result.stdout, result.stderr))
-        return result.stdout
+        return result.stderr if status else result.stdout
 
     def dirty_source(self):
         self.git(self.source, "remote", "add", "origin", "https://name:private-canary@example.invalid/repo")

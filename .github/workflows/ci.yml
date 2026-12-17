@@ -28,6 +28,7 @@ jobs:
           connive --version
           connive plan examples/query-engine/connive.yaml --json
           python -m unittest discover -s tests -v
+          bash examples/query-engine/demo.sh
 
   python:
     runs-on: ubuntu-latest

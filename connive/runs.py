@@ -1,0 +1,191 @@
+"""Local run ownership, durable phase transitions and repository preparation."""
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import stat
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TypeGuard
+from uuid import uuid4
+
+from .config import Project, contains_credential
+from .errors import ConniveError
+from .preflight import build_plan
+from .repository import commit, git, tree_id
+
+
+def digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def valid_hex(value: object, *lengths: int) -> TypeGuard[str]:
+    return isinstance(value, str) and len(value) in lengths and re.fullmatch("[0-9a-f]+", value) is not None
+
+
+def write_record(path: Path, data: dict) -> None:
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def read_record(path: Path, expected: str | None = None) -> dict:
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
+            raise ValueError
+        raw = path.read_bytes()
+        if expected is not None and hashlib.sha256(raw).hexdigest() != expected:
+            raise ValueError
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise TypeError
+        return data
+    except (OSError, ValueError, TypeError, RecursionError):
+        raise ConniveError("run", f"Missing, invalid or changed {path.name}. Use an intact run") from None
+
+
+@contextmanager
+def locked(directory: Path) -> Iterator[None]:
+    """One writer per run. An exit or signal automatically releases this lock."""
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        raise ConniveError("run", "Expected a local run directory created by connive prepare") from None
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ConniveError("run", "Another operation is using this run") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+@dataclass
+class Run:
+    path: Path
+    run_id: str
+    manifest_sha256: str | None = None
+    team_head: str | None = None
+
+    @classmethod
+    def resume(cls, path: Path) -> "Run":
+        state = read_record(path / "state.json")
+        if state.get("status") in ("delivered", "no_changes"):
+            raise ConniveError("run", "This run is already exported. Choose a new run for new changes")
+        if state.get("stage") == "preparing" or state.get("status") not in (
+            "prepared",
+            "exporting",
+            "frozen",
+            "interrupted",
+            "failed",
+        ):
+            raise ConniveError("run", "The run was not prepared successfully")
+        run_id, checksum = state.get("run_id"), state.get("manifest_sha256")
+        if not valid_hex(run_id, 32) or not valid_hex(checksum, 64):
+            raise ConniveError("run", "Missing completed preparation. Prepare a new run")
+        team_head = state.get("team_head")
+        if team_head is not None and not valid_hex(team_head, 40, 64):
+            raise ConniveError("run", "Invalid frozen commit in state.json")
+        return cls(path, run_id, checksum, team_head)
+
+    def record(self, status: str, **details: object) -> None:
+        event = {
+            "run_id": self.run_id,
+            "updated_at": datetime.now(UTC).isoformat(),
+            "status": status,
+            **details,
+        }
+        if self.manifest_sha256:
+            event["manifest_sha256"] = self.manifest_sha256
+        if self.team_head:
+            event["team_head"] = self.team_head
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(self.path / "events.jsonl", flags, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as history:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ConniveError("run", "Unsafe event history file")
+            history.write(json.dumps(event, sort_keys=True) + "\n")
+            history.flush()
+            os.fsync(fd)
+        write_record(self.path / "state.json", event)
+
+    @contextmanager
+    def operation(self, stage: str) -> Iterator[None]:
+        self.record(stage)
+        try:
+            yield
+        except KeyboardInterrupt:
+            self.record("interrupted", stage=stage)
+            raise
+        except Exception as error:
+            # Never store raw exception text from Git, the pack or the filesystem.
+            check = error.check if isinstance(error, ConniveError) else "operation"
+            self.record("failed", stage=stage, check=check)
+            raise
+
+
+def create_run_directory(project: Project, requested: Path) -> Path:
+    source = Path(project.repository)
+    root = requested.resolve()
+    if requested.is_symlink() or not str(root).isprintable() or contains_credential(str(root)):
+        raise ConniveError("run", "Choose a plain local directory name without credentials or symlinks")
+    forbidden = [source]
+    # A linked worktree can store its metadata outside the checkout.
+    if (source / ".git").exists():
+        for option in ("--git-dir", "--git-common-dir"):
+            path = os.fsdecode(git(source, "rev-parse", option).rstrip(b"\n"))
+            forbidden.append((source / path).resolve())
+    if any(root.is_relative_to(path) for path in forbidden):
+        raise ConniveError("run", "Choose a run directory outside the source repository")
+    try:
+        root.mkdir(mode=0o700, parents=True)
+    except FileExistsError:
+        raise ConniveError("run", "Run directory already exists. Choose a new path") from None
+    return root
+
+
+def prepare(project: Project, requested: Path) -> dict:
+    root = create_run_directory(project, requested)
+    run = Run(root, uuid4().hex)
+    with locked(root), run.operation("preparing"):
+        plan = build_plan(project, root, run.run_id)
+        seed = root / "_seed"
+        git(seed, "remote", "remove", "origin")
+        seed_sha = commit(seed, "HEAD")
+        base = plan.source.base_sha
+        if git(seed, "remote"):
+            raise ConniveError("prepare", "Expected an isolated team checkout with no remotes")
+        manifest = {
+            **plan.record(),
+            "run_id": run.run_id,
+            "seed_sha": seed_sha,
+            "seed_tree": tree_id(seed, seed_sha),
+            "prepare_sha256": digest(root / "prepare.json"),
+        }
+        write_record(root / "manifest.json", manifest)
+        run.manifest_sha256 = digest(root / "manifest.json")
+        run.record("prepared", base_sha=base, seed_sha=seed_sha)
+    return {
+        "status": "prepared",
+        "run_id": run.run_id,
+        "run_dir": str(root),
+        "team_dir": str(seed),
+        "base_sha": base,
+        "seed_sha": seed_sha,
+    }

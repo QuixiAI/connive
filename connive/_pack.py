@@ -6,8 +6,11 @@ The public CLI reads the JSON result and validates the files independently.
 """
 
 import json
+import os
+import subprocess
 import sys
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -18,6 +21,7 @@ from harness_config import VERIFIED_VERSIONS, load_config, mcp_tool_prefixes
 
 from core.tools import gen_compose_prod as compose
 from skills import SkillConfig, load_config_file
+from tasks.deepswe.scripts.util import write_binary_patch
 
 PACK = ROOT / "tasks/software_project_example/skill_pack.py"
 
@@ -130,5 +134,36 @@ def render_workers(cfg: SkillConfig, project: dict, base_sha: str, env: dict) ->
         Path(f"prompts/worker{number}.md").write_text(role, encoding="utf-8")
 
 
+def export() -> dict:
+    """Run only in new scratch space containing a frozen local main and checked prepare metadata."""
+    os.environ["CONNIVE_DELIVERY"] = "off"
+    cfg = load_config_file(
+        PACK,
+        params={"delivery_enabled": False, "sync_before_end": 0, "upstream": "", "network": "offline"},
+    )
+    (delivery,) = cfg.run_lifecycle(
+        "export",
+        {
+            "task_out": str(Path.cwd()),
+            "delivery_enabled": False,
+            "gitea_url": Path("base.git").resolve().as_uri(),
+            "upstream": "",
+            "skip_pr": True,
+        },
+    )
+    if delivery["mode"] != "local":
+        raise ValueError("unexpected delivery mode")
+    write_binary_patch(
+        partial(subprocess.run, check=True),
+        ["git", "-C", "_deliver"],
+        delivery["base_sha"],
+        delivery["head"],
+        Path("result.patch"),
+        dict(os.environ),
+    )
+    return {k: delivery[k] for k in ("mode", "base_sha", "team_head", "head", "run_id")}
+
+
 if __name__ == "__main__":
-    print(json.dumps(prepare(**json.load(sys.stdin))))
+    request = json.load(sys.stdin)
+    print(json.dumps(export() if request == {"operation": "export"} else prepare(**request)))

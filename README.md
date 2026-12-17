@@ -6,7 +6,7 @@ Connive is QuixiAI's open-source harness for teams of coding agents. Workers tak
 on tasks, share findings and review changes in a private development environment.
 You can run one worker or a team using Codex, Claude Code, Copilot or Pi.
 
-**Available today** — plan a local project without inference, run
+**Available today** — plan a local project and replay a scripted patch without inference, run
 [ProgramBench](tasks/programbench/README.md) or
 [DeepSWE-Hard](tasks/deepswe/README.md), or explore the
 [example project pack](tasks/software_project_example/README.md).
@@ -27,11 +27,18 @@ python -m pip install .
 connive --version
 connive plan examples/query-engine/connive.yaml
 connive plan examples/query-engine/connive.yaml --json
+bash examples/query-engine/demo.sh
 ```
 
-Run `connive init` at the root of a project with a committed revision, edit
-`connive.yaml` and run `connive plan connive.yaml`. The [offline project
-guide](docs/projects.md) explains which checks run and how to read the output.
+The demo creates a disposable query engine, runs `connive prepare`, commits a
+known optimization and runs `connive export`. It verifies the replay against
+54 correctness cases and prints throughput for the original and replayed code.
+It leaves the patch and reproduction instructions in the printed run directory.
+
+For your own project, run `connive init` at its Git root, edit `connive.yaml`
+and run `connive plan connive.yaml`. The [offline project guide](docs/projects.md)
+covers preparation, export, policy checks and recovery. These commands never
+start workers or push changes.
 
 For a live run, follow the [reproduction guide](REPRODUCE.md). It covers the
 Linux host, Docker Compose, model configuration, benchmarks and scoring.

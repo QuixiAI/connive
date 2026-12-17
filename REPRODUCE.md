@@ -61,9 +61,10 @@ results before switching. Keep that checkout available to inspect older runs.
 ## 1. Architecture & Repository Layout
 
 For the offline project CLI in `connive/`, follow the [project walkthrough](docs/projects.md).
-After installing from the checkout, run `python -m unittest discover -s tests -v`
-at the root to reproduce the offline integration checks. These commands neither
-launch the benchmark stacks nor contact a model.
+After installing from the checkout, run `bash examples/query-engine/demo.sh`
+at the root to reproduce a local patch with a scripted optimization, or
+`python -m unittest discover -s tests -v` for the integration suite. These
+commands run offline without the benchmark stacks or a model.
 
 The benchmark system is organized into three levels, one top-level directory each.
 
