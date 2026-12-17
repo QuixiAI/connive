@@ -6,24 +6,32 @@ Connive is QuixiAI's open-source harness for teams of coding agents. Workers tak
 on tasks, share findings and review changes in a private development environment.
 You can run one worker or a team using Codex, Claude Code, Copilot or Pi.
 
-**Available today** — run [ProgramBench](tasks/programbench/README.md) or
+**Available today** — plan a local project without inference, run
+[ProgramBench](tasks/programbench/README.md) or
 [DeepSWE-Hard](tasks/deepswe/README.md), or explore the
 [example project pack](tasks/software_project_example/README.md).
 
 **In development** — give Connive a repository, a goal and a budget, then get a
-local patch with independent checks and a cost report. The
-[roadmap](connive-plan.md) describes the proposed CLI and project runner.
+team-produced patch with independent checks and a cost report. The
+[roadmap](connive-plan.md) describes the project runner.
 
 ## Try it locally
 
-From the repository root, use Python 3.11.4 or later to validate the example
-and inspect the skills it enables. These commands need no model credentials
-or running containers.
+From the Git checkout, use Python 3.11.4 or later and Git 2.31 or later on
+Linux or macOS. Planning needs no model credentials, Docker or running services.
 
 ```bash
-python3 -m skills check --skill-config tasks/software_project_example/skill_pack.py
-python3 -m skills describe --skill-config tasks/software_project_example/skill_pack.py
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+connive --version
+connive plan examples/query-engine/connive.yaml
+connive plan examples/query-engine/connive.yaml --json
 ```
+
+Run `connive init` at the root of a project with a committed revision, edit
+`connive.yaml` and run `connive plan connive.yaml`. The [offline project
+guide](docs/projects.md) explains which checks run and how to read the output.
 
 For a live run, follow the [reproduction guide](REPRODUCE.md). It covers the
 Linux host, Docker Compose, model configuration, benchmarks and scoring.

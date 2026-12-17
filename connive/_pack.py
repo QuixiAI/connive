@@ -1,0 +1,134 @@
+"""Isolated entry point for the inherited pack and stack generator.
+
+Run with -IB, a private cwd and a scrubbed environment. The pack shells out to
+Git and loads Python by path. Only bundled code is loaded, never project code.
+The public CLI reads the JSON result and validates the files independently.
+"""
+
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUNTIME = HERE / "_runtime"
+ROOT = RUNTIME if RUNTIME.is_dir() else HERE.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "core/agent")]
+from harness_config import VERIFIED_VERSIONS, load_config, mcp_tool_prefixes
+
+from core.tools import gen_compose_prod as compose
+from skills import SkillConfig, load_config_file
+
+PACK = ROOT / "tasks/software_project_example/skill_pack.py"
+
+
+def prepare(project: dict, base_sha: str, run_id: str) -> dict:
+    team, limits, checks = project["team"], project["limits"], project["verification"]
+    harness = team["harness"]
+    # Never hit a registry to resolve "latest". The bundled defaults are planning
+    # inputs, not evidence that the provider or an image is available.
+    settings = load_config(
+        overrides={
+            "harness": harness,
+            "version": team["harness_version"] or VERIFIED_VERSIONS[harness],
+            "model": team["model"] or ("claude-opus-5.5" if harness == "claude" else None),
+            "reasoning_effort": team["reasoning_effort"],
+        },
+        environ={},
+        resolve=False,
+    )
+    main = checks["tests"] + ([checks["benchmark"]] if checks["benchmark"] else [])
+    shared = {
+        "network": project["network"],
+        "max_model_tokens": limits["max_model_tokens"],
+        "model_route": False,
+        "allow_domains": [],
+    }
+    params = dict(
+        shared,
+        goal=project["goal"],
+        project_name="local-project",
+        upstream="base.git",
+        sync_before_end=0,
+        delivery_enabled=False,
+        acceptance_pr=checks["tests"],
+        acceptance_main=main,
+        acceptance_final=main,
+        ci_gate_enabled=True,
+    )
+    cfg = load_config_file(PACK, params=params, validate=False)
+    cfg.setup(
+        **shared,
+        workers=team["workers"],
+        hours=limits["duration"],
+        harness=harness,
+        harness_version=settings.version,
+        model=settings.model,
+        reasoning_effort=settings.reasoning_effort,
+        ci_gate=True,
+        import_history=True,
+    )
+    cfg.prompt(
+        "deadline_15m", "Only work on main will be exported locally. Merge ready changes before the deadline."
+    )
+    cfg.validate()
+    work = Path.cwd()
+    context = {"task_out": str(work), "run_id": run_id, "delivery_enabled": False}
+    (meta,) = cfg.run_lifecycle("prepare", context)
+    env = cfg.setup_env() | compose.read_env_file(work / "compose.env")
+    if Path(env["CONNIVE_TASK_PROMPTS"]) != work / "prompts":
+        raise ValueError("unexpected prompt directory")
+    cfg.add_prompt_dir(env["CONNIVE_TASK_PROMPTS"])
+    cfg.validate()
+    render_workers(cfg, project, base_sha, env)
+    # The generic setup key is WORKERS. The software project's profile reads
+    # CONNIVE_WORKERS. Keep both consumers tied to the same resolved setup.
+    env.update(settings.environment())
+    env.update(CONNIVE_WORKERS=env["WORKERS"], ORG_NAME="connive", CONNIVE_DELIVERY="off")
+    stack = compose.build(
+        benchmark="software_project_example", settings=settings, environ=env, require_ci_socket=True
+    )
+    Path("compose.yaml").write_text(stack, encoding="utf-8")
+    env["CONNIVE_TASK_PROMPTS"] = "prompts"
+    return {
+        "meta": meta,
+        "params": {key: cfg.get(key) for key in params},
+        "hooks": [h.name for h in cfg.active_hooks()],
+        "environment": env,
+        "model": asdict(settings),
+    }
+
+
+def render_workers(cfg: SkillConfig, project: dict, base_sha: str, env: dict) -> None:
+    team, limits, checks = project["team"], project["limits"], project["verification"]
+    brief = Path("prompts/benchmark_brief.txt").read_text(encoding="utf-8")
+    brief += (
+        f"\nPlanned limits: {limits['duration_seconds']} seconds, {limits['max_model_tokens']} "
+        f"model tokens and USD {limits['budget_usd']}. Coordination: {team['coordination']}.\n"
+    )
+    if checks["benchmark"]:
+        brief += f"Target: {checks['metric']} at least {checks['target_ratio']} times the baseline.\n"
+    Path("prompts/benchmark_brief.txt").write_text(brief, encoding="utf-8")
+    cfg.export_prompts("shared")
+    ids = {"MM_TEAM_ID": "<pending-team-id>", "TASK_CHANNEL_ID": "<pending-channel-id>"}
+    task = cfg.render_prompt(
+        "task_brief", dict(ids, TASK="local-project", REPO="main", GOAL=project["goal"], UPSTREAM=base_sha)
+    )
+    kickoff = cfg.render_prompt("kickoff", {"TASK_BRIEF": task})
+    Path("prompts/kickoff.txt").write_text(kickoff, encoding="utf-8")
+    variables = dict(
+        ids,
+        GITEA_ORG="connive",
+        TEAM_WORKERS=team["workers"],
+        SKILL_BRIEFS=cfg.render_briefs(),
+        TASK_CHANNEL_NAME=env["CHANNEL_NAME"],
+        BENCHMARK_BRIEF=brief,
+        **mcp_tool_prefixes(team["harness"]),
+    )
+    for number in range(1, team["workers"] + 1):
+        role = cfg.render_prompt("agents", dict(variables, AGENT_NAME=f"connive-worker{number}"))
+        Path(f"prompts/worker{number}.md").write_text(role, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    print(json.dumps(prepare(**json.load(sys.stdin))))

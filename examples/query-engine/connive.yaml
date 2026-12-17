@@ -1,0 +1,18 @@
+# Paths are relative to this file. The example lives at examples/query-engine in the Git tree.
+repository: ../..
+goal: Increase throughput by at least 30% without changing query results.
+team:
+  harness: codex
+  workers: 2
+  coordination: peer
+limits:
+  duration: 1h
+  max_model_tokens: 1000000
+  budget_usd: 15
+verification:
+  tests: python3 examples/query-engine/check.py
+  benchmark: python3 examples/query-engine/benchmark.py
+  metric: queries_per_second
+  target_ratio: 1.30
+network: offline
+delivery: local

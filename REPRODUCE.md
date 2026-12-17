@@ -60,7 +60,12 @@ results before switching. Keep that checkout available to inspect older runs.
 
 ## 1. Architecture & Repository Layout
 
-Connive is organized into three levels, one top-level directory each:
+For the offline project CLI in `connive/`, follow the [project walkthrough](docs/projects.md).
+After installing from the checkout, run `python -m unittest discover -s tests -v`
+at the root to reproduce the offline integration checks. These commands neither
+launch the benchmark stacks nor contact a model.
+
+The benchmark system is organized into three levels, one top-level directory each.
 
 | Directory | Role |
 |---|---|

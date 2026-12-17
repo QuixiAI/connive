@@ -708,7 +708,7 @@ def join_ci(services, runner):
                     .replace('__CI_NETWORK__', '      - ci\n' if runner else ''))
 
 
-def build(workers=None, benchmark='programbench', settings=None, environ=None):
+def build(workers=None, benchmark='programbench', settings=None, environ=None, *, require_ci_socket=False):
     """The stack's Compose text. `environ` holds the generator's inputs (an env file's values, or the
     process environment); `settings` are a runner's harness settings, which become the stack's defaults."""
     environ = dict(os.environ if environ is None else environ)
@@ -830,7 +830,12 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None):
     if mode == 'allowlist':
         services += EGRESS_FILTER.replace('__SLICE__', slice_name)
     if runner:
-        services += (ACT_RUNNER.replace('__ACT_RUNNER_ENV__', mapping(act_runner_env, 6))
+        runner_template = ACT_RUNNER
+        if require_ci_socket:
+            runner_template = runner_template.replace(
+                '${ACT_RUNNER_DOCKER_SOCKET:-/var/run/docker.sock}',
+                '${ACT_RUNNER_DOCKER_SOCKET:?dedicated CI daemon required}')
+        services += (runner_template.replace('__ACT_RUNNER_ENV__', mapping(act_runner_env, 6))
                                .replace('__SLICE__', slice_name))
     services = join_ci(services, runner)
 

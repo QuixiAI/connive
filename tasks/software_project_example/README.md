@@ -1,5 +1,9 @@
 # The software project example
 
+The [offline project CLI](../../docs/projects.md) uses this pack with a pinned
+local source, scheduled sync disabled and `delivery_enabled=False`. The defaults
+below describe using the pack directly.
+
 [`skill_pack.py`](skill_pack.py) is an example of a pack for a team that works
 on a real repository rather than a benchmark task: it imports the repository's
 history, gates merges on CI, syncs a backlog and delivers a branch upstream.

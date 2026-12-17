@@ -6,7 +6,7 @@
 
 Build a reliable way to run one job first. Then measure when collaboration pays off, give the operator more control and use the evidence to decide how to staff future jobs. The long-term goal is a research and engineering team that learns across sessions.
 
-**Status — proposed roadmap.** The starting point is [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The project commands, defaults and milestones below describe work to build. The [reproduction guide](REPRODUCE.md) covers what runs today.
+**Status — PR 1.** The [offline project CLI](docs/projects.md) implements `init` and `plan` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). Live project execution and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
 
 ## Release order
 
@@ -64,12 +64,14 @@ verification:
   benchmark: python benchmarks/throughput.py
   metric: queries_per_second
   target_ratio: 1.30
+network: offline
 delivery: local
 ```
 
 ```bash
 connive init
 connive plan connive.yaml
+# Future live runner commands
 connive run connive.yaml
 connive status <run-id>
 connive debrief <run-id>
@@ -166,11 +168,11 @@ Keep the launch manifest immutable. Append policy changes and their authorizatio
 Start with [the project lifecycle functions](tasks/software_project_example/skill_pack.py). Adapt service startup, the clock, worker scheduling, archival and teardown from [`TeamAttempt`](tasks/deepswe/scripts/attempt.py#L160). The [DeepSWE subclass](tasks/deepswe/scripts/runner.py) shows where repository seeding and submission handling belong. Keep its benchmark-specific assumptions out of the new project interface.
 
 1. **Preflight.** Resolve one configuration and derive lifecycle inputs, skill parameters and Compose variables from it. Check the base SHA, resources, model route, price table, CI isolation and required commands. At launch, run trusted baseline checks on the pinned source before waking workers.
-2. **Prepare.** Stage a clean local repository whose selected branch points to the pinned SHA. Call [`prepare`](tasks/software_project_example/skill_pack.py#L463) and verify the imported SHA. Consume its `compose.env` and place its rendered prompts first. Render the [team stack](core/tools/README.md), check the effective settings against the plan and seed Gitea from `.seed_git` before workers wake.
+2. **Prepare.** Stage a clean local repository whose selected branch points to the pinned SHA. Call [`prepare`](tasks/software_project_example/skill_pack.py#L468) and verify the imported SHA. Consume its `compose.env` and place its rendered prompts first. Render the [team stack](core/tools/README.md), check the effective settings against the plan and seed Gitea from `.seed_git` before workers wake.
 3. **Run.** Set the runtime URLs and output directory. Disable scheduled upstream sync with `sync_before_end=0` for measured runs. Create issue #1 for the mission, start the clock and hooks, then wake workers. Record usage, active worker count, claims, reviews and changes to internal main.
 4. **Supervise.** Honor owner stop requests, deadlines, token exhaustion and cancellation. Provide `pause`, `resume` and `stop`. Persist enough state to recover after a crash without duplicating workers, losing spend or restarting the clock.
-5. **Freeze and export.** Stop workers and merges, pin the integrated head and call [`export`](tasks/software_project_example/skill_pack.py#L683) with `delivery_enabled=false`. Check that `team_head` equals the frozen commit. The hook removes team workflow files, so the delivered `head` can differ. Save both IDs. Local mode leaves a checkout in `_deliver`. Generate `result.patch` from the original base to the delivered head using [DeepSWE's binary diff approach](tasks/deepswe/scripts/runner.py#L40).
-6. **Replay and verify.** Apply the patch in a fresh checkout of the base and compare its Git tree ID with the delivered tree. Block verification on any mismatch. The pack's [`evaluate`](tasks/software_project_example/skill_pack.py#L826) needs `_deliver`. Verify its contents against the replay before running held-out checks with a separate evaluation allowance. Record the patch digest, checks and measured outcome.
+5. **Freeze and export.** Stop workers and merges, pin the integrated head and call [`export`](tasks/software_project_example/skill_pack.py#L694) with `delivery_enabled=false`. Check that `team_head` equals the frozen commit. The hook removes team workflow files, so the delivered `head` can differ. Save both IDs. Local mode leaves a checkout in `_deliver`. Generate `result.patch` from the original base to the delivered head using [DeepSWE's binary diff approach](tasks/deepswe/scripts/runner.py#L40).
+6. **Replay and verify.** Apply the patch in a fresh checkout of the base and compare its Git tree ID with the delivered tree. Block verification on any mismatch. The pack's [`evaluate`](tasks/software_project_example/skill_pack.py#L833) needs `_deliver`. Verify its contents against the replay before running held-out checks with a separate evaluation allowance. Record the patch digest, checks and measured outcome.
 7. **Debrief and clean up.** Save the run record and redacted logs. Reconcile usage and tear down services even on failure. A later, explicit publish step can open a draft PR from the reviewed, verified revision.
 
 **Phase 1 acceptance test.** A contributor can run two workers on a disposable repository, inspect an internal PR and apply the exported patch to the pinned base in a fresh checkout. Independent tests reproduce the reported outcome. The original checkout and remote stay untouched. Repeat with a failing check, exhausted budget and interrupted runner. Each case must leave an accurate report and no orphan workers.

@@ -31,6 +31,8 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+/dist/
+.ruff_cache/
 node_modules/
 core/mini-router/dist/
 

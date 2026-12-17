@@ -226,8 +226,7 @@ ${GOAL}
 ${ACCEPTANCE_PR}
 - `main` must keep passing the full suite:
 ${ACCEPTANCE_MAIN}
-- When the run ends, `main` is delivered upstream as a pull request that people review
-  before anything is merged. Only work merged into `main` is delivered.
+- ${DELIVERY_RULE}
 
 ## Rules
 
@@ -371,11 +370,11 @@ def _add_workflow_and_codeowners(
         files[CODEOWNERS_PATH] = render_codeowners(all_protected, human)
     for rel, text in files.items():
         dest = clone / rel
-        if dest.exists():
+        if dest.exists() or dest.is_symlink() or dest.parent.resolve() != dest.parent:
             raise SkillError(f'{rel} already exists upstream; this pack adds its own for the run')
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding='utf-8')
-        _run_git(*IDENTITY, 'add', rel, cwd=clone)
+        _run_git(*IDENTITY, 'add', '--force', '--', rel, cwd=clone)
     _run_git(*IDENTITY, 'commit', '--quiet', '-m', 'Add the Connive team workflow', cwd=clone)
     return list(files)
 
@@ -459,6 +458,12 @@ def _replay_onto_upstream(
 # ---------------------------------------------------------------------------
 
 
+def _delivery_enabled(cfg: SkillConfig, ctx: dict[str, Any]) -> bool:
+    if 'delivery_enabled' in ctx:
+        return bool(ctx['delivery_enabled'])
+    return os.environ.get('CONNIVE_DELIVERY', 'on') != 'off' and bool(cfg.get('delivery_enabled'))
+
+
 @config.lifecycle('prepare')
 def prepare_project(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
     """Import upstream repository (or create empty seed), add CI/CODEOWNERS, render task prompts."""
@@ -534,6 +539,12 @@ def prepare_project(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
         'GOAL': goal,
         'ACCEPTANCE_PR': _bullets(pr_cmds),
         'ACCEPTANCE_MAIN': _bullets(main_cmds),
+        'DELIVERY_RULE': (
+            'When the run ends, `main` is delivered upstream as a pull request that people review\n'
+            '  before anything is merged. Only work merged into `main` is delivered.'
+            if _delivery_enabled(cfg, ctx)
+            else 'Local delivery only. Only work merged into `main` is exported. Do not publish upstream.'
+        ),
         'LANGUAGE': (
             'Use the language, frameworks and tooling the repository already uses.'
             if seed == 'git'
@@ -695,11 +706,7 @@ def export_delivery(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
     upstream = str(ctx.get('upstream') if 'upstream' in ctx else prepare_meta.get('upstream') or '').strip()
     delivery_branch_tpl = str(ctx.get('delivery_branch') or cfg.get('delivery_branch') or 'connive/{run_id}')
     protected = list(ctx.get('protected_paths') if 'protected_paths' in ctx else cfg.get('protected_paths') or [])
-    delivery_on = (
-        bool(ctx['delivery_enabled'])
-        if 'delivery_enabled' in ctx
-        else (os.environ.get('CONNIVE_DELIVERY', 'on') != 'off' and bool(cfg.get('delivery_enabled')))
-    )
+    delivery_on = _delivery_enabled(cfg, ctx)
 
     checkout = task_out / '_deliver'
     shutil.rmtree(checkout, ignore_errors=True)

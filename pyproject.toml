@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "connive"
+dynamic = ["version"]
+description = "Offline planning for teams of coding agents"
+readme = "README.md"
+requires-python = ">=3.11.4"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["PyYAML>=6.0.2,<7"]
+
+[project.scripts]
+connive = "connive.cli:main"
+
+[tool.hatch.version]
+path = "connive/__init__.py"
+
+# Keep the pack's relative layout in the wheel without installing top-level
+# packages named "core", "skills" or "tasks" into the operator's environment.
+[tool.hatch.build]
+include = [
+    "/connive/*.py",
+    "/skills/**/*.py",
+    "/tasks/software_project_example/**/*.py",
+    "/core/agent/harness_config.py",
+    "/core/agent/config/harness.json",
+    "/core/common/wake_schedule.py",
+    "/core/tools/gen_compose_prod.py",
+]
+
+[tool.hatch.build.targets.wheel.sources]
+"skills" = "connive/_runtime/skills"
+"tasks" = "connive/_runtime/tasks"
+"core" = "connive/_runtime/core"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"

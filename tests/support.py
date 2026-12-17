@@ -1,0 +1,85 @@
+"""Run the real CLI outside the checkout with throwaway Git repositories."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples/query-engine"
+
+
+class LocalProject(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.source = self.root / "source tree"
+        self.source.mkdir()
+        self.env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(self.root),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Fixture",
+            "GIT_AUTHOR_EMAIL": "fixture@example.org",
+            "GIT_COMMITTER_NAME": "Fixture",
+            "GIT_COMMITTER_EMAIL": "fixture@example.org",
+            "GIT_ALLOW_PROTOCOL": "file",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        self.git(self.source, "init", "-q", "-b", "development")
+        shutil.copytree(
+            EXAMPLE, self.source / "examples/query-engine", ignore=shutil.ignore_patterns("__pycache__")
+        )
+        self.config = self.source / "examples/query-engine/connive.yaml"
+        self.base = self.save(self.source)
+
+    def git(self, repo, *args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], env=self.env).decode().strip()
+
+    def save(self, repo):
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-qm", "Fixture change")
+        return self.git(repo, "rev-parse", "HEAD")
+
+    def cli(self, *args, cwd=None, status=0, **env):
+        result = subprocess.run(
+            ["connive", *map(str, args)],
+            cwd=cwd or self.root,
+            env=self.env | env,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, status, (result.stdout, result.stderr))
+        return result
+
+    def fixture(self, name, *args, status=0):
+        result = subprocess.run(
+            [sys.executable, "-B", str(EXAMPLE / name), *map(str, args)],
+            cwd=self.root,
+            env=self.env,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, status, (result.stdout, result.stderr))
+        return result.stdout
+
+    def dirty_source(self):
+        self.git(self.source, "remote", "add", "origin", "https://name:private-canary@example.invalid/repo")
+        (self.source / "staged").write_text("index\n")
+        self.git(self.source, "add", "staged")
+        (self.source / "staged").write_text("workspace\n")
+        (self.source / "untracked").write_text("private-canary\n")
+
+    def snapshot(self):
+        return {
+            path.relative_to(self.source): path.read_bytes()
+            for path in self.source.rglob("*")
+            if path.is_file() and not path.is_symlink()
+        }
