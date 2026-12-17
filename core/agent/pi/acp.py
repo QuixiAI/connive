@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Expose the selected Pi release's native RPC runtime through Agensh's ACP subset.
+"""Expose the selected Pi release's native RPC runtime through Connive's ACP subset.
 
 The existing root bridge still owns the Unix socket, worker UID, process cleanup
 and archives. Pi owns tools, model requests, compaction, retries and JSONL sessions.
@@ -25,7 +25,7 @@ class PiProcess:
         command = [os.environ.get('PI_BIN', '/usr/local/bin/pi-wrapped'), '--mode', 'rpc',
                    '--offline', '--no-approve', '--no-extensions', '--extension', 'builtin:mcp',
                    '--no-prompt-templates', '--no-themes',
-                   '--provider', 'agensh', '--model', config.model,
+                   '--provider', 'connive', '--model', config.model,
                    '--thinking', 'off' if config.reasoning_effort == 'none' else config.reasoning_effort,
                    '--session-dir', str(agent_dir() / 'sessions')]
         # Explicitly admit workspace skill instructions while unattended project

@@ -72,7 +72,7 @@ def run_config(profile, values, start_ms, seconds, reference, channel=None, repo
     disabled = parse_selection(values.get('SKILL_DISABLE')) or []
     return dict(
         task='programbench',
-        project='agensh-' + profile,
+        project='connive-' + profile,
         data=str(data_directory(values, profile)),
         start_ms=start_ms,
         seconds=seconds,
@@ -115,17 +115,17 @@ def validate_config(cfg_dict):
 
 
 def check_wake(values, environ=os.environ):
-    """The wake ramp the runner will read (the caller's AGENSH_WAKE_SCHEDULE outranks the profile's), and
+    """The wake ramp the runner will read (the caller's CONNIVE_WAKE_SCHEDULE outranks the profile's), and
     none of the settings it replaced."""
     for name in RETIRED_WAKE_SETTINGS:
         if environ.get(name) or values.get(name):
-            raise SkillError(f'{name} is no longer a setting: the wake ramp is AGENSH_WAKE_SCHEDULE '
+            raise SkillError(f'{name} is no longer a setting: the wake ramp is CONNIVE_WAKE_SCHEDULE '
                              '(setup(wake_schedule=...)), such as 30:-60,3:61-')
-    schedule = environ.get('AGENSH_WAKE_SCHEDULE') or values.get('AGENSH_WAKE_SCHEDULE') or None
+    schedule = environ.get('CONNIVE_WAKE_SCHEDULE') or values.get('CONNIVE_WAKE_SCHEDULE') or None
     try:
         wake_schedule.parse(schedule)
     except ValueError as error:
-        raise SkillError(f'AGENSH_WAKE_SCHEDULE={schedule!r}: {error}') from None
+        raise SkillError(f'CONNIVE_WAKE_SCHEDULE={schedule!r}: {error}') from None
 
 
 def main():

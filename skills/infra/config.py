@@ -58,7 +58,7 @@ SETUP_ENV_MAP: dict[str, str] = {
     'skip_eval': 'SKIP_EVAL',
     # Team, and how its workers' wakes are spaced (core/common/wake_schedule.py)
     'workers': 'WORKERS',
-    'wake_schedule': 'AGENSH_WAKE_SCHEDULE',
+    'wake_schedule': 'CONNIVE_WAKE_SCHEDULE',
     # Harness, model, limits, provider flags
     'harness': 'AGENT_HARNESS',
     'harness_version': 'HARNESS_VERSION',
@@ -90,23 +90,23 @@ SETUP_ENV_MAP: dict[str, str] = {
     'skills': 'SKILLS',
     'disable_skills': 'SKILL_DISABLE',
     # Task-neutral network, metering, coordination & lifecycle setup
-    'network': 'AGENSH_NETWORK',
-    'allow_domains': 'AGENSH_ALLOW_DOMAINS',
-    'max_model_tokens': 'AGENSH_MAX_MODEL_TOKENS',
-    'agent_models': 'AGENSH_AGENT_MODELS',
-    'human': 'AGENSH_HUMAN',
-    'event_context': 'AGENSH_EVENT_CONTEXT',
-    'ci_gate': 'AGENSH_CI_GATE',
-    'required_checks': 'AGENSH_REQUIRED_CHECKS',
-    'labels': 'AGENSH_LABELS',
-    'model_route': 'AGENSH_MODEL_ROUTE',
-    'evaluate_with_services': 'AGENSH_EVALUATE_WITH_SERVICES',
+    'network': 'CONNIVE_NETWORK',
+    'allow_domains': 'CONNIVE_ALLOW_DOMAINS',
+    'max_model_tokens': 'CONNIVE_MAX_MODEL_TOKENS',
+    'agent_models': 'CONNIVE_AGENT_MODELS',
+    'human': 'CONNIVE_HUMAN',
+    'event_context': 'CONNIVE_EVENT_CONTEXT',
+    'ci_gate': 'CONNIVE_CI_GATE',
+    'required_checks': 'CONNIVE_REQUIRED_CHECKS',
+    'labels': 'CONNIVE_LABELS',
+    'model_route': 'CONNIVE_MODEL_ROUTE',
+    'evaluate_with_services': 'CONNIVE_EVALUATE_WITH_SERVICES',
     'worker_memory': 'WORKER_MEMORY',
     'worker_cpus': 'WORKER_CPUS',
     'board_id': 'BOARD_ID',
     'channel': 'CHANNEL_NAME',
-    'import_history': 'AGENSH_IMPORT_HISTORY',
-    'extra_mounts': 'AGENSH_EXTRA_MOUNTS',
+    'import_history': 'CONNIVE_IMPORT_HISTORY',
+    'extra_mounts': 'CONNIVE_EXTRA_MOUNTS',
 }
 VALID_SETUP_KEYS = frozenset(SETUP_ENV_MAP.keys()) | {'extra_env'}
 # The kinds of a task's own setup field: single-line text, a whole number from 0 or from 1, or true/false (1/0).
@@ -151,7 +151,7 @@ def _parse_hours(value: Any) -> str:
 def _wake_schedule_text(value: Any) -> str:
     """A wake schedule as the runners read it from a profile (30:-60,3:61-), after core/common/wake_schedule.py
     has checked it."""
-    spec = importlib.util.spec_from_file_location('agensh_wake_schedule', ROOT / 'core/common/wake_schedule.py')
+    spec = importlib.util.spec_from_file_location('connive_wake_schedule', ROOT / 'core/common/wake_schedule.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     try:

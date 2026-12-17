@@ -147,7 +147,7 @@ export class EventStore {
       let locked = false;
       try {
         const [lockRows] = await conn.query<RowDataPacket[]>(
-          "SELECT GET_LOCK('agensh.events.ix_batch_state', 120) AS acquired",
+          "SELECT GET_LOCK('connive.events.ix_batch_state', 120) AS acquired",
         );
         locked = Number(lockRows[0]?.acquired) === 1;
         if (!locked) throw new Error("timed out waiting to upgrade events.ix_batch_state");
@@ -162,7 +162,7 @@ export class EventStore {
         }
       } finally {
         if (locked) {
-          await conn.query("SELECT RELEASE_LOCK('agensh.events.ix_batch_state')").catch(() => undefined);
+          await conn.query("SELECT RELEASE_LOCK('connive.events.ix_batch_state')").catch(() => undefined);
         }
         conn.release();
       }

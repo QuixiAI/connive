@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code's PreToolUse hook for the Skill tool: refuse a skill that would run forked.
 
-A skill whose frontmatter says `context: fork` runs as a sub-agent. Agensh runs no sub-agents, so
+A skill whose frontmatter says `context: fork` runs as a sub-agent. Connive runs no sub-agents, so
 the hook denies those and lets every inline skill run. Built-in agents are disabled as well
 (config.py), so a fork that names no custom agent fails even where this hook finds no definition."""
 

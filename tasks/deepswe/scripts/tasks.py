@@ -224,7 +224,7 @@ def plan(config_path: Path, skill_config: str | None = None) -> dict:
                 index = len(attempts)
                 attempts.append(dict(task=task.name, workers=workers, repeat=repeat,
                                      directory=f"{task.name.split('/')[-1]}/n{workers}/trial-{repeat:03d}",
-                                     project=f"agensh-deepswe-{run_id}-{index:04d}",
+                                     project=f"connive-deepswe-{run_id}-{index:04d}",
                                      budget=config.get("deadline_seconds", task.budget),
                                      http_port=config["port_base"] + 2 * index,
                                      mm_port=config["port_base"] + 2 * index + 1))

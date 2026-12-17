@@ -16,19 +16,19 @@ python3 core/tools/gen_compose_prod.py --benchmark programbench \
 - `--benchmark` names a directory of `tasks/` with a `compose_profile.py`. Its `PROFILE` dict says
   what the benchmark adds to the neutral stack (`DEFAULT_PROFILE` in the generator lists the
   fields): the board and channel names, the benchmark brief that every worker mounts at
-  `/opt/agensh/prompts/` (the role is the run's skills', which write it where they share their
+  `/opt/connive/prompts/` (the role is the run's skills', which write it where they share their
   files: `/opt/skills/prompts/agents.md`), more worker mounts and
   environment, a worker entrypoint, whether there is a CI runner, fixed subnets, and where the
   model proxy gets the gateway and its credential.
 - The generator's inputs come from `--env-file` (or, without it, the process environment): the
   team size (`--workers`, or the profile's variable), `AGENT_HARNESS` and the harness settings,
-  `AGENSH_NETWORK` (`offline`, `open`, or `allowlist`; `AGENSH_RUN_NETWORK`, which a pack that
-  resolves the network per run writes, outranks it), `AGENSH_MODEL_ROUTE`, `AGENSH_HUMAN` (neither
-  a worker's nor an administrator's account), `AGENSH_EVENT_CONTEXT`, `AGENSH_IMPORT_HISTORY`,
-  `AGENSH_CI_GATE` with `AGENSH_REQUIRED_CHECKS` (`;`-separated) and `AGENSH_LABELS`,
-  `AGENSH_EXTRA_MOUNTS`, `BOARD_ID`, `CHANNEL_NAME`, `WORKER_MEMORY` and `WORKER_CPUS`. With
+  `CONNIVE_NETWORK` (`offline`, `open`, or `allowlist`; `CONNIVE_RUN_NETWORK`, which a pack that
+  resolves the network per run writes, outranks it), `CONNIVE_MODEL_ROUTE`, `CONNIVE_HUMAN` (neither
+  a worker's nor an administrator's account), `CONNIVE_EVENT_CONTEXT`, `CONNIVE_IMPORT_HISTORY`,
+  `CONNIVE_CI_GATE` with `CONNIVE_REQUIRED_CHECKS` (`;`-separated) and `CONNIVE_LABELS`,
+  `CONNIVE_EXTRA_MOUNTS`, `BOARD_ID`, `CHANNEL_NAME`, `WORKER_MEMORY` and `WORKER_CPUS`. With
   `--env-file`, only the file's values count, not the shell's.
-- Gitea Actions and its runner are there only with `AGENSH_CI_GATE`, and only for a profile that
+- Gitea Actions and its runner are there only with `CONNIVE_CI_GATE`, and only for a profile that
   allows a runner (`act_runner`; the software project example's does, ProgramBench's and
   DeepSWE's do not). A job is the team's code, run as root in a container of the worker image,
   and a workflow can add Docker options of its own: point `ACT_RUNNER_DOCKER_SOCKET` at a Docker

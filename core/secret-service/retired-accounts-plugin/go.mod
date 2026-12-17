@@ -1,4 +1,4 @@
-module agensh/retired-accounts
+module connive/retired-accounts
 
 go 1.22.0
 

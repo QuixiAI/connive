@@ -4,15 +4,15 @@ Workers start in the task repository /app, which the DeepSWE entrypoint fetches 
 Gitea main; the role prompt stays in /work. Session refresh keeps the dependencies the task image
 installed as ignored files in /app, and the shutdown archive leaves ignored files (those and build
 output) out. The task's own tests replace a CI runner. The runner gives each attempt its brief
-(AGENSH_PROMPT_DIR; the role is the run's skills', in /opt/skills) and the model gateway's credential as
+(CONNIVE_PROMPT_DIR; the role is the run's skills', in /opt/skills) and the model gateway's credential as
 a file (MODEL_ENV_FILE).
 """
 
 PROFILE = dict(
     board='deepswe-top',
     channel='deepswe-task',
-    brief='${AGENSH_PROMPT_DIR:?}/benchmark_brief.txt',
-    agent_entrypoint=['/opt/agensh/deepswe_entrypoint.sh'],
+    brief='${CONNIVE_PROMPT_DIR:?}/benchmark_brief.txt',
+    agent_entrypoint=['/opt/connive/deepswe_entrypoint.sh'],
     agent_environment={
         'DEEPSWE_MODE': 'team',
         'DEEPSWE_BASE_COMMIT': '${DEEPSWE_BASE_COMMIT:?}',

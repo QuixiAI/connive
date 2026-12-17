@@ -368,7 +368,7 @@ def open_session(peer_id):
             setup_pending = True
     turn = active_turn
     if not resumed or identity_stale:
-        control_path = Path(os.environ.get('AGENSH_RUN_CONTROL_FILE', '/run/agensh/control/run.json'))
+        control_path = Path(os.environ.get('CONNIVE_RUN_CONTROL_FILE', '/run/connive/control/run.json'))
         control = json.loads(control_path.read_text()) if control_path.is_file() else {}
         turn_state.configure_identity(identity, os.environ['GITEA_HOST'], control.get('mattermost'))
         if not resumed and current.exists():

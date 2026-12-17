@@ -7,8 +7,8 @@ CAP="${PBENCH_EVAL_MEM_CAP:-128g}"
 
 NET="${PBENCH_EVAL_NETWORK:-}"
 case "$NET" in
-    ""|agensh-*) ;;
-    *) echo "pbench-docker-sudo: PBENCH_EVAL_NETWORK must name an agensh-* network, not '$NET'" >&2
+    ""|connive-*) ;;
+    *) echo "pbench-docker-sudo: PBENCH_EVAL_NETWORK must name a connive-* network, not '$NET'" >&2
        exit 2 ;;
 esac
 

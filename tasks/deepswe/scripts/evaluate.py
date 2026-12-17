@@ -1,4 +1,4 @@
-"""Grade exactly one frozen patch per Agensh run using pinned Harbor."""
+"""Grade exactly one frozen patch per Connive run using pinned Harbor."""
 
 from __future__ import annotations
 

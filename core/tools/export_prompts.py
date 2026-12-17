@@ -131,7 +131,7 @@ def main():
     code = r'''
 import { BoardClient } from BOARD_MODULE;
 import { renderDelivery } from EVENT_MODULE;
-process.env.AGENSH_RUN_START_MS='1000000';
+process.env.CONNIVE_RUN_START_MS='1000000';
 let mode='content';
 globalThis.fetch=async()=>{
  if(mode==='down')throw new Error('fixture unavailable');

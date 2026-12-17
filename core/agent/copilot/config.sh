@@ -90,7 +90,7 @@ configure_copilot() {
         # A session that starts outside /work, such as in a task repository, reads the
         # role prompt from here; the bridge installs it for each worker account.
         if [ "${AGENT_WORKSPACE:-/work}" != /work ]; then
-            export COPILOT_CUSTOM_INSTRUCTIONS_DIRS="${COPILOT_CUSTOM_INSTRUCTIONS_DIRS:-/opt/agensh-instructions}"
+            export COPILOT_CUSTOM_INSTRUCTIONS_DIRS="${COPILOT_CUSTOM_INSTRUCTIONS_DIRS:-/opt/connive-instructions}"
         fi
         COPILOT_ARGS+=(--additional-mcp-config=@/work/.mcp.json)
         while IFS= read -r deny_tool; do

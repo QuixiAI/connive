@@ -58,12 +58,12 @@ def build(commands: Commands, image: str, dockerfile: Path, context: Path, log: 
           arguments: dict | None = None):
     try:
         metadata = commands.inspect(image)
-        if (metadata.get("Config", {}).get("Labels") or {}).get("org.agensh.build") == fingerprint:
+        if (metadata.get("Config", {}).get("Labels") or {}).get("org.connive.build") == fingerprint:
             return metadata
         raise ValueError("Refusing to overwrite an existing image with different provenance: " + image)
     except subprocess.CalledProcessError:
         pass
-    command = ["build", "--file", str(dockerfile), "--tag", image, "--label", "org.agensh.build=" + fingerprint]
+    command = ["build", "--file", str(dockerfile), "--tag", image, "--label", "org.connive.build=" + fingerprint]
     for key, value in (arguments or {}).items():
         command.extend(["--build-arg", key + "=" + value])
     command.append(str(context))
@@ -79,7 +79,7 @@ def image_record(metadata: dict) -> dict:
 def build_reference(commands: Commands, image_id: str) -> str:
     # BuildKit treats FROM sha256:<id> as a registry name. Use a private, content-
     # addressed local tag for FROM while recording the actual image ID everywhere.
-    reference = "agensh-deepswe-input:" + image_id.removeprefix("sha256:")
+    reference = "connive-deepswe-input:" + image_id.removeprefix("sha256:")
     try:
         metadata = commands.inspect(reference)
     except subprocess.CalledProcessError:
@@ -122,7 +122,7 @@ def prepare_shared(commands: Commands, config: dict, fingerprint: str, logs: Pat
     """Build the team services' images and pin the third-party ones."""
     result = dict(shared={}, infra={})
     for name, (dockerfile, context) in SHARED.items():
-        image = config["images"].get(name, f"agensh-deepswe-{name.replace('_', '-')}:{fingerprint[:16]}")
+        image = config["images"].get(name, f"connive-deepswe-{name.replace('_', '-')}:{fingerprint[:16]}")
         metadata = build(commands, image, ROOT / dockerfile, ROOT / context, logs / (name + ".log"), fingerprint)
         result["shared"][name] = image_record(metadata)
     for name, image in INFRA.items():
@@ -141,9 +141,9 @@ def build_worker(commands: Commands, config: dict, task_id: str, tag: str, input
                      AGENT_HARNESS=harness_name)
     arguments[native[1] if native else "COPILOT_CLI_VERSION"] = (
         config["harness_version"] if native else config["copilot_version"])
-    harness = build(commands, f"agensh-deepswe-harness:{task_id}-{tag}", ROOT / "core/agent/Dockerfile", ROOT,
+    harness = build(commands, f"connive-deepswe-harness:{task_id}-{tag}", ROOT / "core/agent/Dockerfile", ROOT,
                     logs / (task_id + "-harness.log"), tag, arguments)
-    worker = build(commands, f"agensh-deepswe-worker:{task_id}-{tag}", worker_dockerfile, ROOT,
+    worker = build(commands, f"connive-deepswe-worker:{task_id}-{tag}", worker_dockerfile, ROOT,
                    logs / (task_id + "-worker.log"), tag,
                    dict(HARNESS_IMAGE=build_reference(commands, harness["Id"])))
 

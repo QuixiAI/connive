@@ -2,11 +2,48 @@
 
 *Great minds plot alike.*
 
-**QuixiAI/connive** gives one person a way to direct a team of coding agents, set limits on what they can do and spend, and inspect the evidence behind the result. Our first deliverable is a local patch that a maintainer can review. Our longer-term goal is a research and engineering team that can keep working across sessions and learn when extra hands are worth paying for.
+**Give Connive a goal, a repository and a budget.** A maintainer should get a local patch they can apply, independent evidence of what changed and an account of what it cost. If the team misses the target, the report should explain why and preserve useful work.
 
-**Status — proposed roadmap.** The starting point is [Agensh 1.5 at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The Connive commands, defaults and milestones below describe work to build. The inherited [reproduction guide](REPRODUCE.md) covers what runs today.
+Build a reliable way to run one job first. Then measure when collaboration pays off, give the operator more control and use the evidence to decide how to staff future jobs. The long-term goal is a research and engineering team that learns across sessions.
 
-## The first job
+**Status — proposed roadmap.** The starting point is [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The project commands, defaults and milestones below describe work to build. The [reproduction guide](REPRODUCE.md) covers what runs today.
+
+## Release order
+
+Preserve the upstream baseline alongside the first two pull requests. Document the fork, installation and provenance, validate the example pack and record a small unmodified benchmark run before comparing performance.
+
+| Phase | First implementation | What a contributor can demonstrate |
+|---|---|---|
+| 1 · Run a repository | PRs 1–6 | Two workers produce a local patch. A maintainer reproduces the result and can account for failed or interrupted runs |
+| 2 · Measure collaboration | PR 7 | Compare solo, independent and collaborating workers on the same tasks with recorded time, quality and cost |
+| 3 · Direct a team | PR 8 | Steer a live run, inspect decisions and approve a specific revision. Compare an optional lead with peer coordination |
+| 4 · Adapt the team | After fixed-team trials | Show on held-out tasks when changing team size improves results under the same limits |
+| 5 · Learn across runs | After reliable verification | Reuse scoped findings across projects and independently test proposed improvements to Connive |
+
+### First eight pull requests
+
+| PR | Deliverable | Acceptance test |
+|---|---|---|
+| 1 | Configuration, fixture and preflight | Validate the pack and render a disposable project without inference. Assert the effective goal, checks, worker count, limits and local-only policy |
+| 2 | Repository preparation and delivery | Replay a generated patch on the pinned base and match the delivered Git tree. Cover correct, incorrect and unchanged fixtures without workers |
+| 3 | Project runner | Two workers open, review and merge an internal PR on the disposable repository. Record the integrated commit and stop the stack |
+| 4 | Independent evaluator | Detect a regression despite a faster benchmark. Distinguish a missed target, missing evidence and an unchanged result |
+| 5 | Budgets and supervision | Race concurrent requests against a cap, exhaust the budget and interrupt the runner. Recover without duplicate workers, lost spend or a reset deadline |
+| 6 | CLI and debrief | A contributor can plan, run, inspect and reproduce a job from the command line using only the documented setup |
+| 7 | Experiment harness | Repeat a one-, two- and four-worker pilot and reproduce the comparison from saved attempts, including failures |
+| 8 | Operator controls | Change direction during a run, verify enforcement of the new policy and trace a delivery approval to one verified revision |
+
+**Start with PRs 1 and 2.** Use a tiny deterministic Git fixture, a sample `connive.yaml` and the inherited validator.
+
+```bash
+python3 -m skills check --skill-config tasks/software_project_example/skill_pack.py
+```
+
+The validator passed in a local check. In three disposable Git trials, the existing hooks prepared and exported a scripted change, a wrong change and an unchanged tree. A separate diff and replay step reproduced the exact delivered tree in all three cases. These trials used a local repository in place of Gitea. Turn them into repeatable tests before connecting Docker and live workers.
+
+Use an unmetered local test model or a simulated model endpoint for early integration tests. Defer paid runs until the runner enforces the operator's limits. Repeat the two-worker test with a real model before declaring phase 1 complete.
+
+## Phase 1 · Run a repository
 
 A maintainer wants a faster query engine. They can describe a workload and run the tests, but they don't know which optimization will work. They give Connive one repository, one goal and a budget.
 
@@ -16,12 +53,12 @@ repository: ./query-engine
 goal: Increase throughput by at least 30% without changing query results.
 team:
   harness: codex
-  workers: 4
+  workers: 2
   coordination: peer
 limits:
-  duration: 2h
+  duration: 1h
   max_model_tokens: 1000000
-  budget_usd: 30
+  budget_usd: 15
 verification:
   tests: pytest -q
   benchmark: python benchmarks/throughput.py
@@ -38,15 +75,27 @@ connive status <run-id>
 connive debrief <run-id>
 ```
 
-`plan` resolves the input commit, shows the limits and permissions, and checks the environment without calling a model. The operator selects a model and credentials through a local profile. The run records the resolved model and settings, never the secret.
+`plan` resolves the input commit, shows the limits and permissions, and checks the environment without calling a model. The operator selects a model and credentials through a local profile. The run records the resolved model and settings, never the secret. Planning can show a requested limit before the runner supports it. Launch must refuse any limit it cannot enforce.
 
-One worker profiles the hot path. Another explores caching. A third finds a cheaper join order. A fourth tests edge cases. The workers choose their own tasks and post what they learn. If caching returns stale data, the team records the failing case so the next worker can avoid repeating the mistake.
+One worker profiles the hot path and tries a cheaper join order. The other explores caching and tests edge cases. The workers choose their own tasks, review each other's changes and post what they learn. If caching returns stale data, the team records the failing case so the next worker can avoid repeating the mistake.
 
-The maintainer gets a patch, a comparison against the original commit, test results, spend, failed approaches and unresolved risks. A 22% improvement with passing tests is useful evidence and a **missed target**. A 40% improvement with a correctness regression fails. No change leaves the machine through a push or pull request by default.
+Here is an illustrative `connive debrief` for a successful run.
 
-## What we inherit and what we own
+```text
+Outcome          Verified success
+Throughput       12,450 → 17,181 queries/sec (+38%, target +30%)
+Correctness      184/184 checks passed
+Team             2 workers, 42m 18s elapsed
+Model cost       $8.42 estimated against a $15 cap
+Patch            runs/001/result.patch
+Report           runs/001/debrief.md
+```
 
-Connive is an independent, MIT-licensed fork. Keep the original Git history, [license and copyright notice](LICENSE), acknowledge Agensh in the README and use QuixiAI branding. We own the roadmap and release process. We can selectively adopt useful upstream changes without depending on upstream acceptance. Preserve a reproducible Agensh baseline so we can tell whether our changes help.
+The report includes failed approaches and unresolved risks. A 22% improvement with passing tests is a **missed target**. A 40% improvement with a correctness regression **fails**. Missing checks or an invalid baseline leave the improvement **unverified**. Record an unchanged tree explicitly. No change leaves the machine through a push or pull request by default.
+
+### What we inherit and what we own
+
+Connive is an independent, MIT-licensed fork maintained by QuixiAI. Keep the original Git history, [license and copyright notice](LICENSE) and [attribution](README.md#license-and-attribution). We own the roadmap and release process. We can selectively adopt useful upstream changes and compare them against the pinned baseline.
 
 | Area | Already in the fork | Connive's work |
 |---|---|---|
@@ -59,9 +108,17 @@ Connive is an independent, MIT-licensed fork. Keep the original Git history, [li
 
 These capabilities live in different task configurations. For example, the software project pack registers peer review, but a maintainer must choose the paths that require it. The benchmark packs have different defaults. The effective configuration belongs in every run report.
 
-## Architecture and authority
+### Architecture and authority
 
-Start on a dedicated Linux host with Docker Compose. Keep the inherited `core/`, `skills/` and `tasks/` usable. Put the new Python CLI, project runner, evaluators and experiment code under `connive/`. The dashboard can consume the same run records once the command-line workflow is stable.
+Start on a dedicated Linux host with Docker Compose, Git and local storage. Keep the inherited `core/`, `skills/` and `tasks/` usable. Put a small Python control layer under `connive/`. Keep configuration and preflight separate from the runner so contributors can test them without a model or a running team.
+
+| Proposed code under `connive/` | Responsibility |
+|---|---|
+| `cli.py`, `config.py`, `preflight.py` | Resolve one plan from the input and local profile, validate it and show effective permissions |
+| `runner.py`, `orchestration/` | Drive project lifecycle hooks, services, worker scheduling and supervision |
+| `state.py`, `events.py`, `budget.py` | Persist run state, decisions, reservations and actual usage |
+| `delivery.py`, `evaluation/` | Produce the patch, replay it and measure correctness and performance |
+| `reporting/`, then `experiments/` | Explain one result, then compare runs using the same records |
 
 ```mermaid
 flowchart TD
@@ -69,8 +126,9 @@ flowchart TD
     P --> R["Project runner"]
     R --> W["Agent team"]
     W <--> B["Issues, chat and shared board"]
-    W --> G["Integrated Git commit"]
-    G --> E["Independent evaluator"]
+    W --> G["Frozen team commit"]
+    G --> A["Local patch replayed on pinned base"]
+    A --> E["Independent evaluator"]
     E --> L["Run history and costs"]
     R --> L
     L --> D["Debrief and local patch"]
@@ -84,22 +142,40 @@ flowchart TD
 - **Workers** find work, claim issues, test changes on branches and integrate through the internal review process. They can hand off unfinished work or retire after publishing evidence.
 - **The evaluator** measures a pinned commit in a clean environment. It gets its checks from a trusted source outside the team's writable checkout. Agent-written tests are valuable additional evidence.
 
-Keep peer coordination as the baseline. Later, offer a lead agent as the human's point of contact. It can plan before other workers wake, route dependencies, summarize disagreements and ask for decisions. Compare this with peer teams on the same tasks before making it the default.
+### The run record
 
-## The first engineering milestone
+Give every attempt its own directory, including attempts that fail before a worker starts. The CLI, experiments and eventual dashboard should read the same records.
 
-**Build the missing project runner.** Start with [the lifecycle functions](tasks/software_project_example/skill_pack.py). Adapt the service startup, clock, worker scheduling, archival and teardown from [`TeamAttempt`](tasks/deepswe/scripts/attempt.py). The [DeepSWE subclass](tasks/deepswe/scripts/runner.py) shows where repository seeding and submission handling belong. Keep its benchmark-specific assumptions out of the new project interface.
+```text
+runs/<run-id>/
+├── manifest.json     # Resolved policy, base SHA, model settings, images and check versions
+├── events.jsonl      # Ordered decisions, claims, reviews, commits and interventions
+├── state.json        # Current stage, deadline, worker identities and recovery information
+├── usage.jsonl       # Reservations, releases, measured usage and cost reconciliation
+├── baseline.json     # Original checks and benchmark measurements
+├── checkpoints/      # Pinned revisions, elapsed time, cumulative usage and scores
+├── evaluation.json   # Team and delivery SHAs, tree ID, patch digest, checks and verdict
+├── result.patch      # Portable change against the original base, when available
+└── debrief.md        # Outcome, cost, failed approaches, risks and reproduction steps
+```
 
-1. **Preflight.** Validate the configuration, resolve the base SHA, check available resources, model route, price table, CI isolation and required commands. Run the baseline checks. Refuse to claim a speedup if the baseline is invalid.
-2. **Prepare.** Import a clean copy of the selected commit. Call `prepare`, consume its `compose.env` and place its rendered prompts first. Render the [team stack](core/tools/README.md). Start the internal services and seed Gitea from `.seed_git` before workers wake.
-3. **Run.** Create issue #1 for the mission, start the clock and hooks, then wake the workers. Set the runtime URLs and output directory. Record the active worker count, usage, claims, reviews and changes to the internal main branch. Keep the upstream revision fixed during measured runs.
+Keep the launch manifest immutable. Append policy changes and their authorizations to the event history. Write state atomically and reconcile it with the ledger and live services on restart. Keep secrets out of the records. Report which artifacts are missing and why if a run ends early.
+
+### Project runner lifecycle
+
+Start with [the project lifecycle functions](tasks/software_project_example/skill_pack.py). Adapt service startup, the clock, worker scheduling, archival and teardown from [`TeamAttempt`](tasks/deepswe/scripts/attempt.py#L160). The [DeepSWE subclass](tasks/deepswe/scripts/runner.py) shows where repository seeding and submission handling belong. Keep its benchmark-specific assumptions out of the new project interface.
+
+1. **Preflight.** Resolve one configuration and derive lifecycle inputs, skill parameters and Compose variables from it. Check the base SHA, resources, model route, price table, CI isolation and required commands. At launch, run trusted baseline checks on the pinned source before waking workers.
+2. **Prepare.** Stage a clean local repository whose selected branch points to the pinned SHA. Call [`prepare`](tasks/software_project_example/skill_pack.py#L463) and verify the imported SHA. Consume its `compose.env` and place its rendered prompts first. Render the [team stack](core/tools/README.md), check the effective settings against the plan and seed Gitea from `.seed_git` before workers wake.
+3. **Run.** Set the runtime URLs and output directory. Disable scheduled upstream sync with `sync_before_end=0` for measured runs. Create issue #1 for the mission, start the clock and hooks, then wake workers. Record usage, active worker count, claims, reviews and changes to internal main.
 4. **Supervise.** Honor owner stop requests, deadlines, token exhaustion and cancellation. Provide `pause`, `resume` and `stop`. Persist enough state to recover after a crash without duplicating workers, losing spend or restarting the clock.
-5. **Freeze and verify.** Stop workers, pin the integrated head and call `export` with `delivery_enabled=false`. The example's `evaluate` needs the exported checkout. Run it against that exact revision with held-out checks and a separate evaluation allowance. Missing checks yield an unverified result.
-6. **Debrief and clean up.** Save a local patch or bundle, the run manifest, event history, evaluation output and redacted logs. Reconcile usage and tear down services even on failure. A later, explicit publish step can open a draft PR from the reviewed, verified revision.
+5. **Freeze and export.** Stop workers and merges, pin the integrated head and call [`export`](tasks/software_project_example/skill_pack.py#L683) with `delivery_enabled=false`. Check that `team_head` equals the frozen commit. The hook removes team workflow files, so the delivered `head` can differ. Save both IDs. Local mode leaves a checkout in `_deliver`. Generate `result.patch` from the original base to the delivered head using [DeepSWE's binary diff approach](tasks/deepswe/scripts/runner.py#L40).
+6. **Replay and verify.** Apply the patch in a fresh checkout of the base and compare its Git tree ID with the delivered tree. Block verification on any mismatch. The pack's [`evaluate`](tasks/software_project_example/skill_pack.py#L826) needs `_deliver`. Verify its contents against the replay before running held-out checks with a separate evaluation allowance. Record the patch digest, checks and measured outcome.
+7. **Debrief and clean up.** Save the run record and redacted logs. Reconcile usage and tear down services even on failure. A later, explicit publish step can open a draft PR from the reviewed, verified revision.
 
-**First acceptance test.** A contributor can run two workers on a disposable repository, inspect an internal PR and apply the exported patch to the pinned base in a fresh checkout. Independent tests reproduce the reported outcome. The original checkout and remote stay untouched. Repeat with a failing check, exhausted budget and interrupted runner. Each case must leave an accurate report and no orphan workers.
+**Phase 1 acceptance test.** A contributor can run two workers on a disposable repository, inspect an internal PR and apply the exported patch to the pinned base in a fresh checkout. Independent tests reproduce the reported outcome. The original checkout and remote stay untouched. Repeat with a failing check, exhausted budget and interrupted runner. Each case must leave an accurate report and no orphan workers.
 
-## Rules of engagement
+### Rules of engagement
 
 The inherited [example configuration](tasks/software_project_example/skill_pack.py) defaults to four workers, two hours, no token ceiling and upstream delivery enabled. Its automatic network choice can allow open access. Connive must set its own defaults explicitly.
 
@@ -112,15 +188,25 @@ The inherited [example configuration](tasks/software_project_example/skill_pack.
 | Concurrent calls exceed the budget | Reserve worst-case request costs before dispatch, release unused reservations and reconcile actual bills. If prices or usage are unavailable, pause metered work under a dollar cap. Account for final evaluation separately within the overall limit |
 | The team gets stuck doing paperwork | Track duplicate claims, repeated approvals, time waiting for reviews and time since the last verified improvement. Escalate persistent stalls with the evidence needed for a decision |
 
-The initial dollar cap covers model calls, including any model-assisted checks. Report host and accelerator consumption separately. Show unknown costs explicitly. Never label an estimate as a settled bill.
+The [inherited proxy](core/proxy/model_proxy.py#L925) checks recorded token usage before dispatch. Concurrent requests can all pass that check before any of them finishes. Make reservations atomic across workers and persist outstanding reservations through restarts. The initial dollar cap covers model calls, including any model-assisted checks. Report host and accelerator consumption separately. Show unknown costs explicitly. Never label an estimate as a settled bill.
 
-## The experiment that earns the next worker
+## Phase 2 · Measure collaboration
 
 The research question comes from [Anthropic's scaling report](https://www.anthropic.com/institute/scaling-agents). **How much sooner does a larger team reach the same verified result, and what does that time saving cost?** We can reproduce the method on public tasks. Anthropic's private workloads and internal performance figures remain outside the scope of this replication.
 
-Start with the query-engine example, an independently scored coding task and a task with tightly coupled changes. Include work where we expect parallelism to fail. First run the inherited smoke tests and record an unmodified Agensh result where the task supports it. Use the same Connive execution path for one worker and many.
+Use the same Connive execution path for one worker and many. Run the inherited smoke tests and retain an unmodified upstream result wherever the task supports it.
 
-### Proposed first comparison
+| Pilot workload | What it tests |
+|---|---|
+| Query-engine optimization | Can workers explore competing approaches and preserve correctness? |
+| Bug fix with hidden tests | Can the team solve the underlying problem without seeing the judge? |
+| Cross-module refactor | Do dependencies, merge conflicts and review delays erase the gains from parallel work? |
+
+Compare a single worker, independent attempts and collaborating peers. In the independent condition, isolate workers from each other, select the best candidate using a predefined check and score that candidate on the same final holdout as the peer team. Charge all attempts and selection costs to the trial. This measures how much collaboration adds beyond trying more solutions. Add the lead-agent comparison in phase 3.
+
+### Pilot and full comparison
+
+Start with one, two and four workers. At one worker-hour per trial and three repetitions per size, the pilot uses up to nine worker-hours per task for one sweep. Check that the pilot can reproduce scores, account for all attempts and expose time spent on duplicate work or waiting for review. Expand to the full comparison below only after those checks pass and the operator approves the larger budget.
 
 | Workers | Maximum elapsed time | Maximum worker-hours |
 |---:|---:|---:|
@@ -130,9 +216,10 @@ Start with the query-engine example, an independently scored coding task and a t
 | 8 | 1 hour | 8 |
 | 16 | 30 minutes | 8 |
 
-A full study with three repetitions across the five sizes allows up to **120 worker-hours per task**, before separate evaluation overhead. Show the planned cost and require an explicit experiment budget. Start with a short pilot using one, two and four workers. The proposed CLI would let the operator preview the full matrix before launching it.
+At eight worker-hours per trial, three repetitions across five sizes allow up to **120 worker-hours per task for one sweep**, before evaluation overhead. Additional coordination modes add trials. The proposed CLI previews each matrix and its planned cost without launching workers.
 
 ```bash
+connive experiment connive.yaml --teams 1,2,4 --worker-hours 1 --repeats 3 --dry-run
 connive experiment connive.yaml --teams 1,2,4,8,16 --worker-hours 8 --repeats 3 --dry-run
 ```
 
@@ -141,7 +228,7 @@ The experiment matrix overrides the example's worker count and duration. Per-run
 - **Fix the comparison.** Pin the source, container images, harness, model, reasoning settings, prompts, evaluator and hardware allocation. Start each trial from clean state, randomize run order and repeat each size at least three times. Record setup time, rate limits and actual worker-seconds, including additional agent roles.
 - **Measure progress.** Define the target before launch. Snapshot the integrated commit at fixed intervals, record elapsed time and cumulative usage, and score snapshots with the same independent evaluator. Repeat timing-sensitive benchmarks under controlled load. Keep final holdout results separate from feedback workers can see.
 - **Report misses.** Report the fraction that reached the target, time to first verified success, final quality, total spend, human interventions and failed runs. Show uncertainty. A timeout tells us the target was still unmet at the cutoff. Never count it as a success at the deadline.
-- **Separate the questions.** Equal worker-hours do not guarantee equal cost. Run additional comparisons at fixed dollar budgets and fixed deadlines. Compare one agent, independent attempts with the best verified result selected, collaborating peers and a lead with workers. Change one factor at a time.
+- **Separate the questions.** Equal worker-hours do not guarantee equal cost. Run additional comparisons at fixed dollar budgets and fixed deadlines. Change one factor at a time. Report duplicate claims, review delays and integration failures alongside progress and cost curves.
 
 For a fixed target and task, fit the following scaling relationship across team sizes.
 
@@ -151,35 +238,41 @@ $$
 
 Here, $T(N)$ is time to target with $N$ workers and $W$ is a fitted task constant. If four times the workers halve the time, $\lambda = 0.5$. Report a range and the raw observations. If too few teams reach the target, report completion rates and withhold the estimate. If setup dominates, also fit $T(N) = t_0 + W / N^{\lambda}$. Keep adaptive runs separate from fixed-size fits.
 
-[Microsoft's Agensh 1.5 experiments](https://agens-harness.github.io/project/v1-5/) provide a comparison for cost and performance. [Modal's public runs](https://huggingface.co/datasets/junlinw/autoresearch-solo-vs-forum) give us timestamped submissions for testing the analysis before paying for new trials.
+The [historical reference runs](README.md#license-and-attribution) provide a comparison for cost and performance. [Modal's public runs](https://huggingface.co/datasets/junlinw/autoresearch-solo-vs-forum) give us timestamped submissions for testing the analysis before paying for new trials.
 
-## From a run to a standing team
+## Phase 3 · Direct a team
 
-**Adaptive staffing.** Start with recommendations in the debrief. Use past trials to estimate the benefit of adding workers for similar tasks. Later, let the runner try small, bounded increases when independent work is ready and the evaluator can keep up. Drain workers after handoff when duplicate effort, review queues or cost rise without progress. Require a cooldown between changes. Log the reason, prediction and outcome of every decision. A single worker is a valid optimum. Enable automatic changes only after they beat fixed teams on held-out tasks under the same limits.
+An operator should be able to redirect an active run.
 
-**Shared memory.** Store a finding with its hypothesis, repository revision, evidence, outcome, author and scope. Include failed attempts and contradictory results. Keep proposals distinct from verified findings. Revalidate stale results after code or environment changes. Cross-project sharing requires an explicit policy.
+> Stop exploring caching. Focus on the query planner. Preserve backward compatibility. You have another $10.
 
-**Operator dashboard.** Show the goal, best verified result, remaining budget, active workers, blocked decisions and a timeline linking claims to commits, tests and costs. Provide pause, stop and review controls. Avoid inventing a percentage complete for open-ended work.
+Record the authenticated instruction, the old and new limits and when the change took effect. The runner enforces the revised cap, updates the mission and records worker acknowledgments. Mark interventions in experiment results. A separate publication approval names the verified revision and patch digest. A changed patch needs fresh verification and approval.
+
+Keep peers as the baseline. Offer a lead that can plan before workers wake, divide work, route dependencies, summarize disagreements and ask for decisions. Compare lead and peer teams on the same tasks, counting the lead's time and model usage. Change the default only if the results justify it.
+
+Start with the CLI. Once the records and controls are stable, a dashboard can show the goal, best verified result, remaining budget, active workers, blocked decisions and a timeline linking claims to commits, tests and costs. Provide pause, stop and review controls. Avoid inventing a percentage complete for open-ended work.
+
+## Phase 4 · Adapt the team
+
+Start with staffing recommendations in the debrief. Use past trials to estimate the value of another worker on similar tasks. During fixed-team runs, log what the controller would have recommended without changing the team. Then test those recommendations in bounded trials.
+
+| Evidence | Candidate action |
+|---|---|
+| Independent hypotheses are ready and evaluation capacity is available | Add a worker within the approved limits |
+| Workers duplicate investigations or costs rise without progress | Consolidate work and retire a worker after handoff |
+| Reviews block integration | Reassign a worker to review |
+| One approach consistently wins independent checks | Concentrate effort on that approach |
+| Progress stalls despite a change in strategy | Ask the operator for a decision with supporting evidence |
+| The target passes final verification | Stop spending and deliver the result |
+
+Log each decision, prediction and observed outcome. Require a cooldown between staffing changes. Enable automatic changes only after they beat fixed teams on held-out tasks under the same limits. A single worker is a valid optimum. Compare model choices and mixed-provider roles separately.
+
+## Phase 5 · Learn across runs
+
+**Shared memory.** Store each finding with its hypothesis, repository revision, evidence, outcome, author and scope. Capture failed approaches, contradictory results, difficult modules, model performance and coordination costs. Keep proposals distinct from verified findings. Revalidate stale results after code or environment changes. Cross-project sharing requires an explicit policy.
 
 **Research teams.** Once repository runs are reliable, generalize a task to an objective, permitted tools, a workspace, a scorer and an artifact. Start with a reproducible optimization experiment. Add project queues, shared compute reservations and multi-host execution when measurements show a single host has become the bottleneck.
 
 **Improving Connive with Connive.** Let a team propose a better prompt, coordination rule, tool or scheduler. Compare the candidate against the current release on held-out workloads with matched budgets. Keep both successful and negative results. Require maintainer review before adoption. The proposing team cannot change the judge, permissions or budget.
-
-## Release order
-
-| Milestone | What a contributor can demonstrate |
-|---|---|
-| 0 · Preserve the baseline | Document the fork, installation and provenance. Validate the example pack and record a small unmodified benchmark run |
-| 1 · Run a repository | A one-host CLI completes the two-worker acceptance test, including failure and recovery paths, with local-only delivery |
-| 2 · Measure scaling | A repeatable experiment produces score curves, time-to-target estimates, costs and a downloadable record of every attempt |
-| 3 · Direct a team | An operator can steer a running project, compare lead and peer modes, inspect evidence and approve a specific revision for delivery |
-| 4 · Adapt the team | A bounded controller earns its place against fixed teams. Compare model choices and mixed-provider roles separately |
-| 5 · Keep learning | Multiple projects reuse scoped findings, schedule recurring investigations and propose verified improvements to Connive itself |
-
-**The first implementation pull request** should add a tiny deterministic fixture, a sample configuration and a no-inference preflight test. Exercise the existing pack validator with the command below, render an isolated project, and prove that the selected goal, checks, limits and local-only delivery settings reach the runner. Then wire up two real workers.
-
-```bash
-python3 -m skills check --skill-config tasks/software_project_example/skill_pack.py
-```
 
 The simplest test of Connive is whether a maintainer can take the patch away, reproduce the improvement and tell what it cost.

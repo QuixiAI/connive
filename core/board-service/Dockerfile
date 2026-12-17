@@ -13,6 +13,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 COPY shared_lessons.py verifier.py unfold.py gquery.py main.py /app/
-COPY --from=sources /source.sha256 /opt/agensh-source.sha256
+COPY --from=sources /source.sha256 /opt/connive-source.sha256
 EXPOSE 8660
 CMD ["python", "/app/main.py"]

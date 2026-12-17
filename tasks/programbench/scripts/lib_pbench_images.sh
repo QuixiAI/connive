@@ -15,7 +15,7 @@ pbench_cleanroom_tag() {
 # The sources a shared image was built from, as its Dockerfile records them: one "sha256  path" line per file,
 # paths relative to the build context, in byte order. core/board-service/Dockerfile and
 # core/mini-router/Dockerfile write the list with the same commands as pbench_source_manifest.
-PBENCH_SOURCE_MANIFEST=/opt/agensh-source.sha256
+PBENCH_SOURCE_MANIFEST=/opt/connive-source.sha256
 
 # pbench_source_manifest DIR ENTRY...: that list for the files under each ENTRY of DIR (a file, a directory or a
 # pattern such as *.py, matched in DIR). Logs are left out, as the router's .dockerignore keeps them out of a build.

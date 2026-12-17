@@ -17,7 +17,7 @@ from harness_config import (DEFAULT_VERSIONS, PROFILE, VERIFIED_VERSIONS, load_c
 def check(kind, expected_version=None):
     config = load_config(overrides={'harness': kind, 'version': expected_version})
     kind = config.harness
-    runtime = Path('/opt/agensh')
+    runtime = Path('/opt/connive')
     required = [runtime / kind / name for name in (('config.sh',) if kind == 'copilot' else ('acp.py', 'config.py'))]
     if kind in ('pi', 'codex'):
         required.append(runtime / 'acp_adapter.py')
@@ -34,7 +34,7 @@ def check(kind, expected_version=None):
             raise RuntimeError(f'The {kind} image must not contain {other}')
     # Root runs it: from / and with an empty HOME, so that no configuration the worker can write (its workspace's,
     # its HOME's) is read.
-    with tempfile.TemporaryDirectory(prefix='agensh-check-') as home:
+    with tempfile.TemporaryDirectory(prefix='connive-check-') as home:
         version = subprocess.check_output([str(binary), '--version'], text=True, cwd='/',
                                           env=dict(os.environ, HOME=home, XDG_CONFIG_HOME=home)
                                           ).strip().splitlines()[0]
@@ -46,7 +46,7 @@ def check(kind, expected_version=None):
     prepare_native(config)
     if kind == 'pi':
         package = Path('/opt/pi-cli/node_modules/@earendil-works/pi-coding-agent')
-        manifest = json.loads((package / 'agensh-limits.json').read_text())
+        manifest = json.loads((package / 'connive-limits.json').read_text())
         if (manifest.get('profile') != PROFILE or manifest.get('pi_version') != cli_version
                 or manifest.get('tool_output_bytes') != config.tool_output_bytes
                 or manifest.get('mcp_output_bytes') != config.tool_output_bytes
@@ -54,7 +54,7 @@ def check(kind, expected_version=None):
                 or 'dist/rpc-entry.js' not in binary.read_text()):
             raise RuntimeError('Rebuild Pi with the reviewed Copilot resource policy')
     elif kind == 'codex':
-        catalog = json.loads(Path('/opt/agensh/codex/models.json').read_text())
+        catalog = json.loads(Path('/opt/connive/codex/models.json').read_text())
         if not catalog.get('models') or any(model.get('truncation_policy') !=
                 {'mode': 'bytes', 'limit': config.tool_output_bytes} for model in catalog['models']):
             raise RuntimeError('Rebuild Codex with the reviewed native model catalog')

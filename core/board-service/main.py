@@ -476,7 +476,7 @@ async def _require_schema() -> None:
                          + "; start MySQL on a fresh data directory with core/docker/mysql-init/")
 
 
-app = FastAPI(title="agensh-board", version="0.1.0")
+app = FastAPI(title="connive-board", version="0.1.0")
 
 
 @app.on_event("startup")

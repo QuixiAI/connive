@@ -32,7 +32,7 @@ def configure(mcp_config=None, deny_tools=None):
     effort = 'off' if config.reasoning_effort == 'none' else config.reasoning_effort
     effective_window = config.effective_prompt_tokens
     key = os.environ.get('PI_PROVIDER_API_KEY') or os.environ.get('ANTHROPIC_API_KEY', 'local-proxy-no-auth')
-    write_private(directory / 'models.json', {'providers': {'agensh': {
+    write_private(directory / 'models.json', {'providers': {'connive': {
         'api': 'openai-responses', 'baseUrl': base_url, 'apiKey': key, 'authHeader': True,
         'models': [{'id': model, 'name': model, 'reasoning': True, 'input': ['text'],
                     # Pi needs numeric planning metadata. The proxy applies
@@ -44,7 +44,7 @@ def configure(mcp_config=None, deny_tools=None):
     }}})
     # enableInstallTelemetry is read by Pi releases before 1.7.0 only; later ones have no such report.
     settings = {
-        'defaultProvider': 'agensh', 'defaultModel': model, 'defaultThinkingLevel': effort,
+        'defaultProvider': 'connive', 'defaultModel': model, 'defaultThinkingLevel': effort,
         'defaultProjectTrust': 'never', 'enableInstallTelemetry': False, 'cacheWarming': 'off',
         'httpIdleTimeoutMs': REQUEST_TIMEOUT_MS,
         'retry': {'enabled': True, 'maxRetries': INFERENCE_MAX_RETRIES,

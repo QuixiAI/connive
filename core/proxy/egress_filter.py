@@ -134,8 +134,8 @@ async def serve(client_reader, client_writer):
     host, port, path = target(method, uri, headers)
     if not is_allowed(host, port):
         record(client, method, host, port, 'denied')
-        body = (f'agensh egress-filter: {host}:{port} is not on the allowlist; '
-                "add its domain to allow_domains in the run's skills config (AGENSH_ALLOW_DOMAINS)\n").encode()
+        body = (f'connive egress-filter: {host}:{port} is not on the allowlist; '
+                "add its domain to allow_domains in the run's skills config (CONNIVE_ALLOW_DOMAINS)\n").encode()
         client_writer.write(b'HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n'
                             b'Connection: close\r\nContent-Length: %d\r\n\r\n%s' % (len(body), body))
         await client_writer.drain()

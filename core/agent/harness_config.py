@@ -28,7 +28,7 @@ REGISTRY = 'https://registry.npmjs.org'
 # modules, Codex's model catalog, Copilot's options): the harness check then says so, and one of these,
 # named as the release, still works.
 VERIFIED_VERSIONS = {'copilot': '1.0.124', 'pi': '1.8.0', 'codex': '0.174.0', 'claude': '2.1.341'}
-PROFILE = 'agensh-config-v4'
+PROFILE = 'connive-config-v4'
 CRITICAL_FRACTION = 0.95
 REQUEST_TIMEOUT_MS = 600000
 INFERENCE_MAX_RETRIES = 5
@@ -80,7 +80,7 @@ def selected_version(kind, value=None, resolve=True):
         raise ValueError('Harness must be copilot, pi, codex or claude')
     specification = value or DEFAULT_VERSIONS[kind]
     if specification == 'latest':
-        installed = Path('/opt/agensh') / kind / 'release.json'
+        installed = Path('/opt/connive') / kind / 'release.json'
         if installed.is_file():
             return exact_version(json.loads(installed.read_text())['version'])
         return latest_version(kind) if resolve else 'latest'
@@ -285,7 +285,7 @@ def patch_pi(package, budget):
     """Adjust reviewed JS constants in the container's writable runtime layer."""
     package = Path(package)
     version = json.loads((package / 'package.json').read_text())['version']
-    manifest_path = package / 'agensh-limits.json'
+    manifest_path = package / 'connive-limits.json'
     previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     if (previous.get('profile') == PROFILE and previous.get('pi_version') == version
             and previous.get('tool_output_bytes') == budget
@@ -299,7 +299,7 @@ def patch_pi(package, budget):
     text, lines = re.subn(r'export const DEFAULT_MAX_LINES = (?:2000|Number\.MAX_SAFE_INTEGER);',
                          'export const DEFAULT_MAX_LINES = Number.MAX_SAFE_INTEGER;', text)
     text, bytes_count = re.subn(r'export const DEFAULT_MAX_BYTES = (?:50 \* 1024|\d+);[^\n]*',
-                               f'export const DEFAULT_MAX_BYTES = {budget}; // Agensh resource policy', text)
+                               f'export const DEFAULT_MAX_BYTES = {budget}; // Connive resource policy', text)
     if lines != 1 or bytes_count != 1:
         raise ValueError('Pi tool modules changed; cannot apply configured output budget')
     edits[truncate] = text
@@ -336,7 +336,7 @@ def prepare_native(config):
     if config.harness == 'pi':
         patch_pi('/opt/pi-cli/node_modules/@earendil-works/pi-coding-agent', config.tool_output_bytes)
     elif config.harness == 'codex':
-        path = Path('/opt/agensh/codex/models.json')
+        path = Path('/opt/connive/codex/models.json')
         catalog = json.loads(path.read_text())
         changed = False
         for model in catalog['models']:
@@ -356,8 +356,8 @@ def instructions_file(harness, environ=None):
     if harness == 'copilot':
         # Copilot reads only *.instructions.md from an extra directory, and lists any AGENTS.md
         # there as a file to read, so the directory holds only this file.
-        directory = Path(env.get('COPILOT_CUSTOM_INSTRUCTIONS_DIRS') or '/opt/agensh-instructions')
-        return directory / '.github/instructions/agensh-team.instructions.md'
+        directory = Path(env.get('COPILOT_CUSTOM_INSTRUCTIONS_DIRS') or '/opt/connive-instructions')
+        return directory / '.github/instructions/connive-team.instructions.md'
     if harness == 'codex':
         return Path(env.get('CODEX_HOME') or home / '.codex') / 'AGENTS.md'
     if harness == 'claude':

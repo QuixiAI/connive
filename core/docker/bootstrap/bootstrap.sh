@@ -8,7 +8,7 @@ set -euo pipefail
 : "${GITEA_HOST:=http://gitea:3000}"
 : "${GITEA_ADMIN_USER:=chairman}"
 : "${GITEA_ADMIN_PASSWORD:?GITEA_ADMIN_PASSWORD required}"
-: "${GITEA_ORG:=agensh}"
+: "${GITEA_ORG:=connive}"
 : "${AGENTS:?AGENTS required (the workers' account names, comma-separated)}"
 : "${REPOS:?REPOS required (the team's repositories, comma-separated)}"
 : "${BOOTSTRAP_DATA_DIR:=/data}"
@@ -106,7 +106,7 @@ get_or_create_token() {
 }
 
 ADMIN_SCOPES='["write:admin","write:repository","write:user","write:organization","write:issue","read:issue"]'
-get_or_create_token "$GITEA_ADMIN_USER" "$GITEA_ADMIN_PASSWORD" "agensh-admin" "$ADMIN_SCOPES" "$ADMIN_TOKEN_FILE"
+get_or_create_token "$GITEA_ADMIN_USER" "$GITEA_ADMIN_PASSWORD" "connive-admin" "$ADMIN_SCOPES" "$ADMIN_TOKEN_FILE"
 ADMIN_TOKEN=$(cat "$ADMIN_TOKEN_FILE")
 
 api_token() {
@@ -158,7 +158,7 @@ ensure_user() {
     if [ "$code" != "200" ]; then
         local body
         body=$(PASSWORD="$password" jq -nc --arg u "$name" \
-            --arg e "${name}@agensh.local" \
+            --arg e "${name}@connive.local" \
             '{username:$u, password:env.PASSWORD, email:$e, must_change_password:false}')
         api_token POST "/api/v1/admin/users" "$body" >/dev/null
         log "User $name created"
@@ -183,15 +183,15 @@ for agent in "${AGENT_LIST[@]}"; do
     pw=$(cat "$pwfile")
     ensure_user "$agent" "$pw"
     AGENT_SCOPES='["read:repository","write:repository","write:issue","write:user","read:notification"]'
-    get_or_create_token "$agent" "$pw" "agensh-agent" "$AGENT_SCOPES" "$TOKENS_DIR/agent-${agent}.token"
+    get_or_create_token "$agent" "$pw" "connive-agent" "$AGENT_SCOPES" "$TOKENS_DIR/agent-${agent}.token"
 done
 
 # Optional human product owner shares the coders team; password kept in tokens dir.
-HUMAN_USER="${AGENSH_HUMAN:-}"
+HUMAN_USER="${CONNIVE_HUMAN:-}"
 # The owner's account is created with a password of its own: an administrator's would be replaced.
 case "$HUMAN_USER" in
     "$GITEA_ADMIN_USER"|"${MATTERMOST_ADMIN_USER:-}")
-        [ -z "$HUMAN_USER" ] || { log "FATAL: AGENSH_HUMAN names an administrator account: $HUMAN_USER"; exit 1; } ;;
+        [ -z "$HUMAN_USER" ] || { log "FATAL: CONNIVE_HUMAN names an administrator account: $HUMAN_USER"; exit 1; } ;;
 esac
 if [ -n "$HUMAN_USER" ]; then
     human_pwfile="$PASSWORDS_DIR/human-${HUMAN_USER}.password"
@@ -210,7 +210,7 @@ ensure_org() {
     fi
     local body
     body=$(jq -nc --arg n "$GITEA_ORG" \
-        '{username:$n, full_name:"agensh", visibility:"public", repo_admin_change_team_access:true}')
+        '{username:$n, full_name:"Connive", visibility:"public", repo_admin_change_team_access:true}')
     api_token POST "/api/v1/orgs" "$body" >/dev/null
     log "Org ${GITEA_ORG} created"
 }
@@ -310,7 +310,7 @@ ensure_branch_protection() {
     # Agents integrate through PR merges; direct main pushes are reserved for the admin.
     local repo="$1"
     local body checks
-    checks=$(jq -nc --arg c "${AGENSH_REQUIRED_CHECKS:-}" '$c | split(";") | map(select(length > 0))')
+    checks=$(jq -nc --arg c "${CONNIVE_REQUIRED_CHECKS:-}" '$c | split(";") | map(select(length > 0))')
     body=$(jq -nc --arg b "main" \
         --arg admin "$GITEA_ADMIN_USER" \
         --argjson checks "$checks" \
@@ -366,9 +366,9 @@ ensure_labels() {
     # Labels read by CI/main-health hooks (e.g. fix-main); the stack passes them separated by semicolons.
     local repo="$1" label existing
     local -a wanted
-    [ -n "${AGENSH_LABELS:-}" ] || return 0
+    [ -n "${CONNIVE_LABELS:-}" ] || return 0
     existing=$(api_token GET "/api/v1/repos/${GITEA_ORG}/${repo}/labels?limit=50" | jq -r '.[].name' || true)
-    IFS=';' read -r -a wanted <<<"$AGENSH_LABELS"
+    IFS=';' read -r -a wanted <<<"$CONNIVE_LABELS"
     for label in "${wanted[@]}"; do
         [ -n "$label" ] || continue
         if grep -qxF "$label" <<<"$existing"; then
@@ -398,8 +398,8 @@ runner_tok=$(api_token GET "/api/v1/admin/runners/registration-token" 2>/dev/nul
 if [ -n "$runner_tok" ]; then
     write_secret "$RUNNER_TOKEN_FILE" <<<"$runner_tok"
     log "Runner registration token written to $RUNNER_TOKEN_FILE"
-elif [ -n "${AGENSH_REQUIRED_CHECKS:-}" ]; then
-    log "ERROR: no runner registration token, and merges require checks only a runner reports (${AGENSH_REQUIRED_CHECKS})"
+elif [ -n "${CONNIVE_REQUIRED_CHECKS:-}" ]; then
+    log "ERROR: no runner registration token, and merges require checks only a runner reports (${CONNIVE_REQUIRED_CHECKS})"
     exit 1
 else
     log "WARN: failed to fetch runner registration token (Actions may be disabled)"
@@ -408,9 +408,9 @@ fi
 if [ -n "${MATTERMOST_HOST:-}" ]; then
     : "${MATTERMOST_ADMIN_USER:=mmadmin}"
     : "${MATTERMOST_ADMIN_PASSWORD:?MATTERMOST_ADMIN_PASSWORD required when MATTERMOST_HOST set}"
-    : "${MATTERMOST_ADMIN_EMAIL:=mmadmin@agensh.local}"
-    : "${MATTERMOST_TEAM_NAME:=agensh}"
-    : "${MATTERMOST_TEAM_DISPLAY:=agensh}"
+    : "${MATTERMOST_ADMIN_EMAIL:=mmadmin@connive.local}"
+    : "${MATTERMOST_TEAM_NAME:=connive}"
+    : "${MATTERMOST_TEAM_DISPLAY:=Connive}"
 
     # Every worker needs its chat account and token: the identity service and the routers read them.
     mm_fail() {
@@ -496,7 +496,7 @@ if [ -n "${MATTERMOST_HOST:-}" ]; then
         user_id=$(mm_admin_curl -sS \
             "${MATTERMOST_HOST}/api/v4/users/username/${agent}" | mm_id)
         if [ -z "$user_id" ]; then
-            user_resp=$(PASSWORD="$password" jq -nc --arg u "$agent" --arg e "${agent}@agensh.local" \
+            user_resp=$(PASSWORD="$password" jq -nc --arg u "$agent" --arg e "${agent}@connive.local" \
                     '{username:$u, password:env.PASSWORD, email:$e}' \
                 | mm_admin_curl -sS -H "Content-Type: application/json" -X POST --data-binary @- \
                 "${MATTERMOST_HOST}/api/v4/users" || true)

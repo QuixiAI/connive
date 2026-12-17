@@ -1,4 +1,4 @@
-"""Run one isolated Agensh team per DeepSWE attempt; one worker is a team of one."""
+"""Run one isolated Connive team per DeepSWE attempt; one worker is a team of one."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def sanitize_seed(git_dir: Path, env: dict) -> None:
     kept = subprocess.run(["git", "config", "--file", str(git_dir / "config"), "--get-regexp",
                            r"^(core\.repositoryformatversion|extensions\..*)$"],
                           env=env, capture_output=True, text=True).stdout
-    replacement = git_dir / "config.agensh"
+    replacement = git_dir / "config.connive"
     replacement.unlink(missing_ok=True)
     pairs = [line.split(" ", 1) for line in kept.splitlines() if line.strip()]
     for key, value in [("core.bare", "false"), *((pair[0], pair[1] if len(pair) > 1 else "") for pair in pairs)]:
@@ -249,8 +249,8 @@ def run_all(run_dir: Path, workers: list[int] | None = None, paired: bool = Fals
     failures = []
     stop = threading.Event()
     commands = Commands(plan["config"]["docker"])
-    # One new Agensh job at a time; per-condition concurrency counts workers, not teams.
-    with stop_on_signals(stop), host_lock("agensh-deepswe-inference", "Another DeepSWE inference job is running"), \
+    # One new Connive job at a time; per-condition concurrency counts workers, not teams.
+    with stop_on_signals(stop), host_lock("connive-deepswe-inference", "Another DeepSWE inference job is running"), \
             egress_network(commands, run_dir, plan["plan_sha256"]) as network:
         # Every stack has two networks of its own, also a team of one: sixteen of them at a time are more
         # than Docker's own address pools hold, so each attempt gets its subnets here.

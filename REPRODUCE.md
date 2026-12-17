@@ -1,8 +1,8 @@
-# Reproducing Agensh Experiments
+# Running benchmarks with Connive
 
 This single document provides complete, self-contained instructions to reproduce
 the **ProgramBench** and **DeepSWE-Hard** experiments with
-Agensh teams of any size. A one-agent run is a team of one on the same stack as a
+Connive teams of any size. A one-agent run is a team of one on the same stack as a
 larger team; there is no separate single-agent mode. It includes quick end-to-end
 smoke walkthroughs and full benchmark protocols so you can reproduce every step
 without consulting any other document.
@@ -10,6 +10,27 @@ without consulting any other document.
 Run commands from the repository root unless a step explicitly changes into
 `tasks/deepswe`. Record the repository revision, benchmark
 evaluator revision, Docker image digests, and configuration files for every experiment.
+The [historical results](README.md#license-and-attribution) come from the upstream
+research. Use its pinned revision to reproduce the original environment.
+
+## Moving to Connive
+
+Connive uses a new runtime namespace. If you're upgrading an existing host,
+finish or stop earlier runs using their original checkout and archive their
+results before switching. Keep that checkout available to inspect older runs.
+
+1. Regenerate profiles and rendered Compose files. Update custom environment
+   variables to the `CONNIVE_` prefix and check the effective model route,
+   network policy, token limits and delivery settings before launching.
+2. Rebuild shared and worker images from this checkout. Use fresh run directories
+   and new Compose projects. The database user and schema, token paths and
+   container mounts have changed. Do not reuse a populated database volume.
+3. Reinstall the reboot guard from this checkout using the [host setup](#2-shared-host-prerequisites).
+   The guard handles `connive-*` projects. It cannot stop an older deployment.
+4. For DeepSWE, run `uv sync --locked` in `tasks/deepswe` and use
+   `uv run connive-deepswe --help`. For custom project packs, review the
+   `connive/review` and `connive/main-health` checks and the `.connive/**`
+   protected paths. Regenerate checks and workflows together.
 
 ## Contents
 
@@ -39,7 +60,7 @@ evaluator revision, Docker image digests, and configuration files for every expe
 
 ## 1. Architecture & Repository Layout
 
-Agensh is organized into three levels, one top-level directory each:
+Connive is organized into three levels, one top-level directory each:
 
 | Directory | Role |
 |---|---|
@@ -69,12 +90,12 @@ Both benchmarks require a Linux host with:
 ### Install host memory slice and reboot guard (once per host)
 
 Install the cgroup memory cap (`pbench.slice`, 80% RAM, no swap, `TasksMax >= 120000`)
-and boot-time cleanup unit (`pbench-reboot-guard.service`), replacing `/path/to/agensh`
+and boot-time cleanup unit (`pbench-reboot-guard.service`), replacing `/path/to/connive`
 with this repository's absolute path:
 
 ```bash
 sudo cp tasks/programbench/docker/pbench.slice /etc/systemd/system/
-sed "s|/path/to/agensh|$PWD|g" tasks/programbench/docker/pbench_reboot_guard.service \
+sed "s|/path/to/connive|$PWD|g" tasks/programbench/docker/pbench_reboot_guard.service \
   | sudo tee /etc/systemd/system/pbench-reboot-guard.service >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable pbench-reboot-guard.service
@@ -87,13 +108,11 @@ systemctl show -p TasksMax pbench.slice          # must be >= 120000 (or infinit
 systemctl is-enabled pbench-reboot-guard.service # must print enabled
 ```
 
-On a shared host, keep a guard that is already installed only if it is this
-release's: `systemctl cat pbench-reboot-guard.service` names the script it runs,
-and the launcher's preflight warns when that script predates the `agensh` names
-(a guard from an earlier revision stops only its `omcgitea-*` stacks). Otherwise
-install it from this checkout as above; neither step restarts Docker or stops
-other experiments. The reboot guard stops running `agensh-*` Compose projects on
-boot while retaining their data (`PBENCH_GUARD_DRY_RUN=1` previews its scope).
+Use `systemctl cat pbench-reboot-guard.service` to check which script the host
+runs. The launcher warns if the guard does not recognize Connive projects.
+The guard stops running `connive-*` Compose projects on boot and retains their
+data. Preview its scope with
+`PBENCH_GUARD_DRY_RUN=1 bash tasks/programbench/scripts/pbench_reboot_guard.sh`.
 Every benchmark's stack runs in `pbench.slice`.
 
 ### Host-loopback model APIs (only if your gateway listens on `127.0.0.1`)
@@ -119,7 +138,7 @@ support four single-agent backends: **Copilot** (the default), **Pi**, **Codex**
 and **Claude Code**. Each runs its latest release unless you name one
 (`--harness-version` or `HARNESS_VERSION`): the latest is looked up when images
 are built and when a profile is generated, which records the exact version, and
-a launch runs its profile's release. This tree was last run with Copilot
+a launch runs its profile's release. The upstream reference runs used Copilot
 `1.0.124`, Pi `1.8.0`, Codex `0.174.0` and Claude Code `2.1.341`; if a newer
 release fails an image's harness check, name one of these. Every run is a team
 on one Compose stack; a one-agent run is `WORKERS=1` ([3.7](#37-one-agent-runs)).
@@ -201,11 +220,11 @@ Build the five shared infrastructure images from the repository root (the identi
 service is built from `core/`, the others from their own directories):
 
 ```bash
-sudo docker build -f core/agent/Dockerfile.base        -t agensh-agent-base:pbench     core/agent/
-sudo docker build -f core/mini-router/Dockerfile       -t agensh-mini-router:local     core/mini-router/
-sudo docker build -f core/board-service/Dockerfile     -t agensh-board:local           core/board-service/
-sudo docker build -f core/secret-service/Dockerfile    -t agensh-secret-service:local  core/
-sudo docker build -f core/docker/bootstrap/Dockerfile  -t agensh-bootstrap:local       core/docker/bootstrap/
+sudo docker build -f core/agent/Dockerfile.base        -t connive-agent-base:pbench     core/agent/
+sudo docker build -f core/mini-router/Dockerfile       -t connive-mini-router:local     core/mini-router/
+sudo docker build -f core/board-service/Dockerfile     -t connive-board:local           core/board-service/
+sudo docker build -f core/secret-service/Dockerfile    -t connive-secret-service:local  core/
+sudo docker build -f core/docker/bootstrap/Dockerfile  -t connive-bootstrap:local       core/docker/bootstrap/
 ```
 
 Every launch builds the bootstrap and identity-service images again from the
@@ -216,11 +235,6 @@ that the router's and the board's images were built from this checkout's
 sources as they are now (each image records the sources it was built from, so
 a rebuild that Docker serves from its cache passes, and an image built before
 images recorded them is judged by its creation time).
-
-Revisions before this release called the images, the Compose projects, the
-database and the paths inside the containers `omcgitea`; images built from one
-of them are not this release's, so build them again under the new names. The
-reboot guard also stops the `omcgitea-*` stacks such a revision left running.
 
 Then build the per-task worker image(s) for your chosen harness (example for
 Pandoc with Copilot's latest release, found once and used for every step; name
@@ -238,12 +252,12 @@ JOBS=1 bash tasks/programbench/scripts/pbench_build_pertask_images.sh \
 ```
 
 Inspect `out/pertask-build/summary.txt` and verify every task line shows
-`OK   agensh-agent-<slug>-<harness>:<tag>  ... board=True harness=<harness>`.
+`OK   connive-agent-<slug>-<harness>:<tag>  ... board=True harness=<harness>`.
 Set `AGENT_IMAGE_TAG=<custom-tag>` (and `MINI_ROUTER_IMAGE`, `BOARD_IMAGE`,
 `BOOTSTRAP_IMAGE`, `SECRET_SERVICE_IMAGE`) for image builds and profile
 generation alike when isolating private image tags on a shared host, with the
 shared images built under those names; `AGENT_BASE_IMAGE` names the base image
-the worker images are built from (`agensh-agent-base:pbench` by default). Rebuild the
+the worker images are built from (`connive-agent-base:pbench` by default). Rebuild the
 shared and worker images after updating this checkout.
 
 ### 3.4 Quick Smoke Walkthrough (4 Workers, 1 Hour on Pandoc)
@@ -401,7 +415,7 @@ defaults, which differ from the paper's runs: the landing reminder comes at
 T-15 instead of T-45, and no output-token cap is set. A skill config of your own
 ([3.5](#35-single-file-skill-config--steering)) sets them otherwise;
 [3.9](#39-reference-runs-team-sizes-at-96-worker-hours-with-claude-opus-55-xhigh-and-gpt-61-sol-high) gives the
-settings of this release's reference runs.
+settings of the upstream reference runs.
 
 ```bash
 # The smoke's settings (3.4) would carry over: start from a new shell, or unset them.
@@ -702,7 +716,7 @@ task as in [3.4](#34-quick-smoke-walkthrough-4-workers-1-hour-on-pandoc).
 
 ## 4. Part II: DeepSWE-Hard Experiments
 
-Agensh's DeepSWE-Hard runner (`tasks/deepswe/`) runs teams of any size (`n=1, 2, 4, 8, ...`) on
+Connive's DeepSWE-Hard runner (`tasks/deepswe/`) runs teams of any size (`n=1, 2, 4, 8, ...`) on
 pinned Harbor DeepSWE v1.1 tasks, grading each attempt's single frozen Git patch in Harbor's
 official separate verifier container (`harbor==0.24.0`). A one-agent run is a team of one on the
 same stack (Gitea, Mattermost, board, router, skills) as larger teams.
@@ -821,7 +835,7 @@ Configuration notes:
   - Copilot (OpenAI Responses): `"harness": "copilot"`, `"copilot_version": "latest"`, `"harness_version": ""`, `"provider": "openai"`, `"model": "gpt-6.2-sol"`, `"reasoning_effort": "high"`, `"max_prompt_tokens": 272000`.
   - Copilot (Anthropic Messages): `"harness": "copilot"`, `"copilot_version": "latest"`, `"harness_version": ""`, `"provider": "anthropic"`, `"model": "claude-opus-5.5"`, `"wire_model": "<gateway-model-if-different>"`, `"reasoning_effort": "xhigh"`, `"max_prompt_tokens": 936000`.
   - Codex: `"harness": "codex"`, `"harness_version": "latest"`, `"provider": "openai"`, `"model": "gpt-6.2-sol"`, `"reasoning_effort": "high"`, `"max_prompt_tokens": 272000`.
-- **Releases**: `"latest"` (the default) is the harness's newest release when the plan is made; `plan.json` records the exact version, and `prepare` builds it. Name an exact release (such as `"1.0.122"`) to repeat an earlier run, or when a release newer than those this tree was last run with (Copilot `1.0.124`, Codex `0.174.0`, Claude Code `2.1.341`) does not start.
+- **Releases** — `"latest"` selects the newest harness release when the plan is made. `plan.json` records the exact version and `prepare` builds it. Pin an exact release to repeat an earlier run. The upstream reference versions include Copilot `1.0.124`, Codex `0.174.0` and Claude Code `2.1.341`.
 - Keep `tasks_dir` and `run_dir` under `.deepswe/` or outside the checkout (`.deepswe/` and `configs/*.local.*` are ignored by Git and excluded from Docker build contexts), and never place `run_dir` or `model_env_file` inside `tasks_dir`.
 - `wire_model`: the model's ID at the gateway when it differs from `model` (e.g. a provider-prefixed alias). It applies to Claude Code and Copilot; Codex sends `model` as it is, so give `model` the gateway's ID there.
 
@@ -835,13 +849,13 @@ unset SKILL_CONFIG SKILL_PARAMS SKILLS SKILL_DISABLE
 
 # 1. Download pinned Harbor tasks into a new tasks_dir and record dataset-lock.json
 #    (a tasks_dir holds one suite's tasks: download refuses a directory that exists)
-uv run agensh-deepswe download --config configs/smoke-12.local.json
+uv run connive-deepswe download --config configs/smoke-12.local.json
 
 # 2. Freeze inputs, validate skills, and render prompts into run_dir/plan.json
-uv run agensh-deepswe plan --config configs/smoke-12.local.json
+uv run connive-deepswe plan --config configs/smoke-12.local.json
 
 # 3. Build shared services and per-task worker images (adjust --jobs to host capacity)
-uv run agensh-deepswe prepare --run-dir /absolute/path/to/.deepswe/runs/smoke-opus-w8 --jobs 2
+uv run connive-deepswe prepare --run-dir /absolute/path/to/.deepswe/runs/smoke-opus-w8 --jobs 2
 ```
 
 Before starting inference, you may inspect the rendered prompts in
@@ -857,15 +871,15 @@ Launch inference detached (or inside a persistent terminal / `systemd-run --user
 ```bash
 RUN_DIR=/absolute/path/to/.deepswe/runs/smoke-opus-w8
 
-setsid nohup uv run agensh-deepswe run --run-dir "$RUN_DIR" \
+setsid nohup uv run connive-deepswe run --run-dir "$RUN_DIR" \
   > "$RUN_DIR/run.log" 2>&1 < /dev/null &
 ```
 
 When inference finishes, run official Harbor grading and print the Markdown summary:
 
 ```bash
-uv run agensh-deepswe evaluate --run-dir "$RUN_DIR"
-uv run agensh-deepswe report   --run-dir "$RUN_DIR"
+uv run connive-deepswe evaluate --run-dir "$RUN_DIR"
+uv run connive-deepswe report   --run-dir "$RUN_DIR"
 ```
 
 ### 4.3 Full DeepSWE-Hard Comparison Across Team Sizes
@@ -905,9 +919,9 @@ To run the full DeepSWE-Hard comparison across team sizes (the one-agent team
 2. Download, plan, and prepare (from `tasks/deepswe/`):
 
 ```bash
-uv run agensh-deepswe download --config configs/deepswe-hard-full.local.json
-uv run agensh-deepswe plan     --config configs/deepswe-hard-full.local.json
-uv run agensh-deepswe prepare  --run-dir /absolute/path/to/.deepswe/runs/deepswe-hard-full --jobs 2
+uv run connive-deepswe download --config configs/deepswe-hard-full.local.json
+uv run connive-deepswe plan     --config configs/deepswe-hard-full.local.json
+uv run connive-deepswe prepare  --run-dir /absolute/path/to/.deepswe/runs/deepswe-hard-full --jobs 2
 ```
 
 3. Choose an execution mode:
@@ -915,10 +929,10 @@ uv run agensh-deepswe prepare  --run-dir /absolute/path/to/.deepswe/runs/deepswe
 - **Bounded batch (`run` + `evaluate`)**: team sizes run one after another, as many
   teams at a time as `max_active_workers` allows.
   ```bash
-  uv run agensh-deepswe run --run-dir /absolute/path/to/.deepswe/runs/deepswe-hard-full
+  uv run connive-deepswe run --run-dir /absolute/path/to/.deepswe/runs/deepswe-hard-full
   # Optional subset: --workers 1  |  --workers 2 4  |  --workers 2 4 --paired
-  uv run agensh-deepswe evaluate --run-dir /absolute/path/to/.deepswe/runs/deepswe-hard-full
-  uv run agensh-deepswe report   --run-dir /absolute/path/to/.deepswe/runs/deepswe-hard-full
+  uv run connive-deepswe evaluate --run-dir /absolute/path/to/.deepswe/runs/deepswe-hard-full
+  uv run connive-deepswe report   --run-dir /absolute/path/to/.deepswe/runs/deepswe-hard-full
   ```
   `--paired` starts matching task/repeat conditions (e.g. `n=2` and `n=4`) on the
   same start clock and deadline. Paired sizes need the same number of trials, so
@@ -937,7 +951,7 @@ uv run agensh-deepswe prepare  --run-dir /absolute/path/to/.deepswe/runs/deepswe
   `2 groups × (5×1 + 3×2 + 3×4) = 46`: plan a campaign with
   `"max_active_workers": 46` (or fewer trials or team sizes), not 16.
   ```bash
-  setsid nohup uv run agensh-deepswe campaign \
+  setsid nohup uv run connive-deepswe campaign \
     --run-dir /absolute/path/to/.deepswe/runs/deepswe-hard-full \
     --stagger-seconds 300 --evaluation-workers 4 --chain-length 5 \
     > /absolute/path/to/.deepswe/runs/deepswe-hard-full/campaign.log 2>&1 < /dev/null &
@@ -946,7 +960,7 @@ uv run agensh-deepswe prepare  --run-dir /absolute/path/to/.deepswe/runs/deepswe
   `<run_dir>/chains/<id>/status.json`. If attempts of some team sizes failed before
   their inference started (a stack that did not come up), you can replace exactly
   those team sizes from a new planned & prepared run directory with
-  `uv run agensh-deepswe campaign --run-dir NEW_RUN --recover-from ORIGINAL_RUN`
+  `uv run connive-deepswe campaign --run-dir NEW_RUN --recover-from ORIGINAL_RUN`
   (see [tasks/deepswe/README.md](tasks/deepswe/README.md#campaigns)).
 
 ### 4.4 Steering DeepSWE via Skills & Options
@@ -1000,7 +1014,7 @@ what its team had merged as a partial submission, which is not graded unless you
 pass `--include-failed` and never counts as a result; a grading that ended in an
 error is repeated by the next `evaluate`.
 
-`uv run agensh-deepswe report --run-dir "$RUN_DIR"` writes `<run_dir>/summary.json`
+`uv run connive-deepswe report --run-dir "$RUN_DIR"` writes `<run_dir>/summary.json`
 and prints a Markdown table with one row per team size: resolved, ungraded and
 failed counts, accuracy, latency, and cost per submission (deduplicating
 usage IDs and including skill-agent costs and, for Messages calls, the
@@ -1083,14 +1097,14 @@ From `tasks/deepswe/`:
 
 ```bash
 RUN_DIR=/absolute/path/to/.deepswe/runs/team-sizes-20
-uv run agensh-deepswe download --config configs/team-sizes-20.local.json
-uv run agensh-deepswe plan     --config configs/team-sizes-20.local.json
-uv run agensh-deepswe prepare  --run-dir "$RUN_DIR" --jobs 2
-setsid nohup uv run agensh-deepswe campaign --run-dir "$RUN_DIR" \
+uv run connive-deepswe download --config configs/team-sizes-20.local.json
+uv run connive-deepswe plan     --config configs/team-sizes-20.local.json
+uv run connive-deepswe prepare  --run-dir "$RUN_DIR" --jobs 2
+setsid nohup uv run connive-deepswe campaign --run-dir "$RUN_DIR" \
   --stagger-seconds 60 --evaluation-workers 8 --chain-length 5 --rotate-repeats \
   > "$RUN_DIR/campaign.log" 2>&1 < /dev/null &
 # Once the campaign has ended:
-uv run agensh-deepswe report --run-dir "$RUN_DIR"
+uv run connive-deepswe report --run-dir "$RUN_DIR"
 ```
 
 Memory: the configuration caps every worker and skill agent at 4,096 MiB (the
@@ -1110,7 +1124,7 @@ leave `worker_memory_mb` out instead.
   minute of the ramp ([`core/common/wake_schedule.py`](core/common/wake_schedule.py)):
   by default 30 seconds apart in the first hour and 3 seconds after it,
   `{30: [None, 60], 3: [61, None]}`. ProgramBench takes it from the skill config's
-  `setup(wake_schedule=...)` or `AGENSH_WAKE_SCHEDULE` (written `30:-60,3:61-` in
+  `setup(wake_schedule=...)` or `CONNIVE_WAKE_SCHEDULE` (written `30:-60,3:61-` in
   a profile; the settings it replaced, `PBENCH_WAKE_STAGGER_S`,
   `PBENCH_WAKE_FAST_STAGGER_S` and `PBENCH_WAKE_RAMP_SUBJ_S`, are refused, and the
   schedule is checked before anything is started), waits the planned stagger after
@@ -1188,7 +1202,7 @@ Report security vulnerabilities privately as described in [SECURITY.md](SECURITY
 Never commit `.env.*`, `model.env`, `~/.pbench-upstream.env`, `~/.deepswe-upstream.env`,
 or rendered Compose files containing secrets.
 
-Use [GitHub Issues](https://github.com/microsoft/Agensh/issues) for bugs,
+Use [GitHub Issues](https://github.com/QuixiAI/connive/issues) for bugs,
 configuration questions, and feature requests. Include the commit SHA, benchmark
 and harness used, steps to reproduce, and relevant logs with credentials removed.
 This project is licensed under the [MIT License](LICENSE).
@@ -1221,16 +1235,6 @@ compiles it on 3.10.
 `bash core/scripts/render_check.sh` shows what a change does to the rendered
 prompts, profiles and Compose stacks.
 
-Most contributions require agreeing to a Contributor License Agreement (CLA) at
-[Contributor License Agreements](https://cla.opensource.microsoft.com). This
-project has adopted the
-[Microsoft Open Source Code of Conduct](https://opensource.microsoft.com/codeofconduct/).
-
-### Trademarks
-
-This project may contain trademarks or logos for projects, products, or services.
-Authorized use of Microsoft trademarks or logos is subject to and must follow
-[Microsoft's Trademark & Brand Guidelines](https://www.microsoft.com/legal/intellectualproperty/trademarks/usage/general).
-Use of Microsoft trademarks or logos in modified versions of this project must not
-cause confusion or imply Microsoft sponsorship. Any use of third-party trademarks
-or logos is subject to those third-party's policies.
+Open pull requests against [QuixiAI/connive](https://github.com/QuixiAI/connive).
+Describe the behavior you changed, the checks you ran and any expected changes
+to generated configuration or prompts.

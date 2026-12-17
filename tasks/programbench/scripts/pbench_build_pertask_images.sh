@@ -11,7 +11,7 @@ CLEANROOM_TAG="${PBENCH_CLEANROOM_TAG:-task_cleanroom_v6}"
 LOGDIR="$ROOT/out/pertask-build"
 # The image core/agent/Dockerfile.base builds (REPRODUCE.md 3.3): a host shared with other checkouts gives it a
 # private tag.
-AGENT_BASE_IMAGE="${AGENT_BASE_IMAGE:-agensh-agent-base:pbench}"
+AGENT_BASE_IMAGE="${AGENT_BASE_IMAGE:-connive-agent-base:pbench}"
 SUMMARY="$LOGDIR/summary.txt"
 
 TASKS="${TASKS:-$PBENCH_DEFAULT_TASKS}"
@@ -54,13 +54,13 @@ build_one() {
          --build-arg "${expected_harness^^}_CLI_VERSION=$expected_version" -t "$name" . >>"$lg" 2>&1; then
         local ok
         if ! sudo docker run --rm --network none --entrypoint python3 "$name" \
-            /opt/agensh/check_harness.py "$expected_harness" "$expected_version" >>"$lg" 2>&1; then
+            /opt/connive/check_harness.py "$expected_harness" "$expected_version" >>"$lg" 2>&1; then
             echo "FAIL $name (harness check; see $lg)" >> "$SUMMARY"
             return
         fi
         ok=$(sudo docker run --rm --network none --entrypoint sh "$name" -c '
             n=$(command -v node >/dev/null && echo onpath || echo private)
-            m=$(python3 -c "import json;print(\"board\" in json.load(open(\"/opt/agensh/config/mcp.json.tmpl\"))[\"mcpServers\"])" 2>/dev/null)
+            m=$(python3 -c "import json;print(\"board\" in json.load(open(\"/opt/connive/config/mcp.json.tmpl\"))[\"mcpServers\"])" 2>/dev/null)
             echo "node=$n board=$m harness=$AGENT_HARNESS"' 2>/dev/null)
         echo "OK   $name  $ok" >> "$SUMMARY"
     else

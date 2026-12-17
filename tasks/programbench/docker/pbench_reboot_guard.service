@@ -1,5 +1,5 @@
 # Boot-time cleanup for experiment stacks whose host-side driver did not survive.
-# Replace /path/to/agensh with the checkout path when installing this systemd unit.
+# Replace /path/to/connive with the checkout path when installing this systemd unit.
 [Unit]
 Description=Tear down orphaned ProgramBench stacks after a reboot
 After=docker.service network-online.target
@@ -9,7 +9,7 @@ Requires=docker.service
 Type=oneshot
 RemainAfterExit=no
 TimeoutStartSec=1800
-ExecStart=/path/to/agensh/tasks/programbench/scripts/pbench_reboot_guard.sh
+ExecStart=/path/to/connive/tasks/programbench/scripts/pbench_reboot_guard.sh
 
 [Install]
 WantedBy=multi-user.target

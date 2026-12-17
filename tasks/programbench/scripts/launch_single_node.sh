@@ -82,7 +82,7 @@ for task in $TASKS; do
         runtime_env+=(-e "$key=$(pv "$p" "$key")")
     done
     if ! runtime=$(sudo docker run --rm --network none "${runtime_env[@]}" --entrypoint python3 "$img" \
-            /opt/agensh/check_harness.py "$k" "$v") \
+            /opt/connive/check_harness.py "$k" "$v") \
         || ! python3 -c 'import json,sys;sys.path.insert(0,"core/agent");from harness_config import PROFILE;assert json.loads(sys.argv[1]).get("limits_profile")==PROFILE' "$runtime"; then
         log "FATAL: $img needs a rebuild for the selected $k harness/resource policy"; fail=1
     fi
@@ -173,8 +173,8 @@ for task in $TASKS; do
     board_img="$(pv "$p" BOARD_IMAGE)"
     router_img="$(pv "$p" MINI_ROUTER_IMAGE)"
     # The sources each Dockerfile records (and copies): keep the two lists alike.
-    stale_img "${board_img:-agensh-board:local}" core/board-service/ "$BS" Dockerfile requirements.txt '*.py' || fail=1
-    stale_img "${router_img:-agensh-mini-router:local}" core/mini-router/ "$MR" \
+    stale_img "${board_img:-connive-board:local}" core/board-service/ "$BS" Dockerfile requirements.txt '*.py' || fail=1
+    stale_img "${router_img:-connive-mini-router:local}" core/mini-router/ "$MR" \
         Dockerfile package.json package-lock.json tsconfig.json src || fail=1
 done
 
@@ -206,11 +206,10 @@ fi
 
 guard_script="$(systemctl show -p ExecStart --value pbench-reboot-guard.service 2>/dev/null | grep -oE 'path=[^ ;]+' | head -1 | cut -d= -f2)"
 if [ "$(systemctl is-enabled pbench-reboot-guard.service 2>/dev/null)" = "enabled" ] && [ -x "$guard_script" ]; then
-    if grep -q 'agensh' "$guard_script" 2>/dev/null; then
+    if grep -q 'connive' "$guard_script" 2>/dev/null; then
         log "reboot guard enabled — a maintenance reboot will stop stacks cleanly"
     else
-        # A guard installed from a revision before the agensh names looks for omcgitea-* stacks only.
-        log "WARN: the reboot guard ($guard_script) predates the agensh names and will not stop this stack after a reboot; install it from this checkout (REPRODUCE.md, section 2)"
+        log "WARN: the reboot guard ($guard_script) does not recognize Connive projects. Install it from this checkout (REPRODUCE.md, section 2)"
     fi
 elif [ "$(systemctl is-enabled pbench-reboot-guard.service 2>/dev/null)" = "enabled" ]; then
     # Catch a stale systemd unit whose ExecStart script no longer exists.
@@ -269,9 +268,9 @@ first_p="$(task_profile "${TASKS%% *}")"
 PSRC="$ROOT/tasks/programbench/prompts/benchmark_brief.txt"
 want=$(wc -c < "$PSRC" 2>/dev/null)
 img="$(pv "$first_p" AGENT_IMAGE 2>/dev/null)"
-got=$(sudo docker run --rm --network none -v "$PSRC:/opt/agensh/prompts/benchmark_brief.md:ro" \
+got=$(sudo docker run --rm --network none -v "$PSRC:/opt/connive/prompts/benchmark_brief.md:ro" \
       --entrypoint sh "$img" -c \
-      "wc -c < /opt/agensh/prompts/benchmark_brief.md" 2>/dev/null | tr -d ' ')
+      "wc -c < /opt/connive/prompts/benchmark_brief.md" 2>/dev/null | tr -d ' ')
 if [ -n "$want" ] && [ "$got" = "$want" ]; then
     log "prompt OK: tasks/programbench/prompts/benchmark_brief.txt = $want bytes (host file reaches the container)"
 else
@@ -294,7 +293,7 @@ for task in $TASKS; do
     nl=$(grep -oE 'AGENTS: .*' <<<"$rendered" | head -1 | tr ',' '\n' | grep -cE -- '-worker[0-9]+')
     # Workers run this checkout's entrypoint and read what the skills share (their role among it),
     # whatever their image baked; so does the identity service, which wakes a replacement with the kickoff.
-    ne=$(grep -cE 'target: /opt/agensh/entrypoint.sh$' <<<"$rendered")
+    ne=$(grep -cE 'target: /opt/connive/entrypoint.sh$' <<<"$rendered")
     ns=$(grep -cE 'target: /opt/skills$' <<<"$rendered")
     expected_workers="${EXPECTED_WORKERS[$task]}"
     if [ "$na" = "$expected_workers" ] && [ "$nl" = "$expected_workers" ] && [ "$ne" = "$expected_workers" ] \

@@ -6,7 +6,7 @@
       "deferTools": "never",
       "command": "${AGENT_NODE}",
       "args": [
-        "/opt/agensh/mcp/notice_shim.cjs",
+        "/opt/connive/mcp/notice_shim.cjs",
         "--",
         "/usr/local/bin/gitea-mcp",
         "-t",
@@ -14,8 +14,8 @@
       ],
       "env": {
         "MCP_SERVER_NAME": "gitea",
-        "MCP_TOOL_POLICY_FILE": "/opt/agensh/config/mcp_allowed_tools.json",
-        "MCP_TOOL_METADATA_FILE": "/opt/agensh/config/mcp_tool_metadata.json",
+        "MCP_TOOL_POLICY_FILE": "/opt/connive/config/mcp_allowed_tools.json",
+        "MCP_TOOL_METADATA_FILE": "/opt/connive/config/mcp_tool_metadata.json",
         "BOARD_SERVICE_URL": "${BOARD_SERVICE_URL}",
         "AGENT_NAME": "${AGENT_NAME}",
         "GITEA_HOST": "${GITEA_HOST}",
@@ -30,14 +30,14 @@
       "deferTools": "never",
       "command": "${AGENT_NODE}",
       "args": [
-        "/opt/agensh/mcp/notice_shim.cjs",
+        "/opt/connive/mcp/notice_shim.cjs",
         "--",
         "/usr/local/bin/mcp-server-mattermost"
       ],
       "env": {
         "MCP_SERVER_NAME": "mattermost",
-        "MCP_TOOL_POLICY_FILE": "/opt/agensh/config/mcp_allowed_tools.json",
-        "MCP_TOOL_METADATA_FILE": "/opt/agensh/config/mcp_tool_metadata.json",
+        "MCP_TOOL_POLICY_FILE": "/opt/connive/config/mcp_allowed_tools.json",
+        "MCP_TOOL_METADATA_FILE": "/opt/connive/config/mcp_tool_metadata.json",
         "BOARD_SERVICE_URL": "${BOARD_SERVICE_URL}",
         "AGENT_NAME": "${AGENT_NAME}",
         "MATTERMOST_URL": "${MATTERMOST_HOST}",
@@ -54,15 +54,15 @@
       "deferTools": "never",
       "command": "${AGENT_NODE}",
       "args": [
-        "/opt/agensh/mcp/notice_shim.cjs",
+        "/opt/connive/mcp/notice_shim.cjs",
         "--",
         "${AGENT_NODE}",
-        "/opt/agensh/mcp/board.cjs"
+        "/opt/connive/mcp/board.cjs"
       ],
       "env": {
         "MCP_SERVER_NAME": "board",
-        "MCP_TOOL_POLICY_FILE": "/opt/agensh/config/mcp_allowed_tools.json",
-        "MCP_TOOL_METADATA_FILE": "/opt/agensh/config/mcp_tool_metadata.json",
+        "MCP_TOOL_POLICY_FILE": "/opt/connive/config/mcp_allowed_tools.json",
+        "MCP_TOOL_METADATA_FILE": "/opt/connive/config/mcp_tool_metadata.json",
         "BOARD_SERVICE_URL": "${BOARD_SERVICE_URL}",
         "AGENT_NAME": "${AGENT_NAME}",
         "BOARD_IDS": "${BOARD_IDS}",

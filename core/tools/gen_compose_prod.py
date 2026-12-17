@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render an Agensh team Compose stack: shared services, the model proxy and one worker/router pair per agent.
+"""Render a Connive team Compose stack: shared services, the model proxy and one worker/router pair per agent.
 
     gen_compose_prod.py --benchmark programbench --env-file .env.<profile> --output out/compose/<profile>.yml
 
@@ -35,8 +35,8 @@ DISABLED_TOOLS = ('functions.request_user_input,functions.request_user_input_asy
 DEFAULT_PROFILE = dict(
     board='team',                       # shared context board id (BOARD_ID overrides)
     channel='team-task',                # Mattermost task channel name (CHANNEL_NAME overrides)
-    workers_variable='AGENSH_WORKERS',  # the variable of the env file that holds the team's size
-    brief=None,                         # benchmark brief, mounted at /opt/agensh/prompts/benchmark_brief.md
+    workers_variable='CONNIVE_WORKERS',  # the variable of the env file that holds the team's size
+    brief=None,                         # benchmark brief, mounted at /opt/connive/prompts/benchmark_brief.md
                                         # (the role itself is the run's skills': /opt/skills/prompts/agents.md)
     agent_mounts=(),                    # more worker volumes ("source:target[:mode]")
     agent_environment={},               # more worker environment
@@ -45,7 +45,7 @@ DEFAULT_PROFILE = dict(
     router_environment={},              # more router environment
     secret_service_environment={},      # more identity service environment
     host_gateway=True,                  # workers and routers resolve host.docker.internal
-    act_runner=False,                   # may run a Gitea Actions runner (only with AGENSH_CI_GATE, see ACT_RUNNER)
+    act_runner=False,                   # may run a Gitea Actions runner (only with CONNIVE_CI_GATE, see ACT_RUNNER)
     subnets={},                         # fixed subnets for the default/egress/edge networks
     public_port_variable=None,          # env-file variable naming an extra published Gitea port
     slice='',                           # cgroup parent of every container ('' = Docker's own)
@@ -133,9 +133,9 @@ def worker_resources(environ, workers):
 
 
 def network_mode(environ):
-    mode = (environ.get('AGENSH_RUN_NETWORK') or environ.get('AGENSH_NETWORK') or 'offline').strip().lower()
+    mode = (environ.get('CONNIVE_RUN_NETWORK') or environ.get('CONNIVE_NETWORK') or 'offline').strip().lower()
     if mode == 'auto':
-        raise ValueError('network mode "auto" must be resolved before the stack is rendered (set AGENSH_RUN_NETWORK)')
+        raise ValueError('network mode "auto" must be resolved before the stack is rendered (set CONNIVE_RUN_NETWORK)')
     if mode not in NETWORK_MODES:
         raise ValueError('network mode must be ' + ', '.join(NETWORK_MODES))
     return mode
@@ -149,7 +149,7 @@ def mapping(values, indent):
 
 # Shared anchors keep model settings, limits and board access identical across workers.
 HEADER = '''
-name: agensh
+name: connive
 
 x-agent: &agent-base
   init: true
@@ -167,7 +167,7 @@ x-agent-env: &agent-env-base
   JOBS: "${JOBS:-8}"
   AGENT_HARNESS: "${AGENT_HARNESS:-__HARNESS__}"
   ACP_TRAJECTORY_DIR: "/opt/trajectories"
-  AGENSH_RUN_CONTROL_FILE: "/run/agensh/control/run.json"
+  CONNIVE_RUN_CONTROL_FILE: "/run/connive/control/run.json"
 __HARNESS_ENV__
   GITEA_ORG: "${ORG_NAME:?ORG_NAME required}"
   # The team's repositories; a replacement worker opens the first.
@@ -179,7 +179,7 @@ __HARNESS_ENV__
   TASK_CHANNEL_NAME: "__TASK_CHANNEL__"
   BOARD_SERVICE_URL: "http://board-service:8660"
   BOARD_IDS: "__BOARD_ID__"
-  BENCHMARK_BRIEF_FILE: "/opt/agensh/prompts/benchmark_brief.md"
+  BENCHMARK_BRIEF_FILE: "/opt/connive/prompts/benchmark_brief.md"
   AGENT_SHUTDOWN_ARCHIVE_IGNORED: "${AGENT_SHUTDOWN_ARCHIVE_IGNORED:-__ARCHIVE_IGNORED__}"
 __AGENT_ENV__
 x-mini-router: &mini-router-base
@@ -187,18 +187,18 @@ x-mini-router: &mini-router-base
   cgroup_parent: __SLICE__
   mem_limit: 8g
   memswap_limit: 8g
-  image: "${MINI_ROUTER_IMAGE:-agensh-mini-router:local}"
+  image: "${MINI_ROUTER_IMAGE:-connive-mini-router:local}"
   restart: unless-stopped
 __HOST_GATEWAY__
 x-mini-router-env: &mini-router-env-base
   GITEA_HOST: "http://gitea:3000"
-  MYSQL_DSN: "mysql://agensh:${MYSQL_PASSWORD}@mysql:3306/agensh"
+  MYSQL_DSN: "mysql://connive:${MYSQL_PASSWORD}@mysql:3306/connive"
   SECRET_SERVICE_URL: "http://secret-service:8650"
   SECRET_SERVICE_INTERNAL_AUTH: "${SECRET_SERVICE_INTERNAL_AUTH}"
   ACP_SOCKET_PATH: "/var/run/acp/agent.sock"
   MINI_ROUTER_PORT: "8645"
   MATTERMOST_HOST: "http://mattermost:8065"
-  AGENSH_RUN_START_MS: "${AGENSH_RUN_START_MS:-}"
+  CONNIVE_RUN_START_MS: "${CONNIVE_RUN_START_MS:-}"
   # A new session's first prompt is its kickoff: the direct message of the account every runner
   # (and the identity service, for a replacement) posts it as. Other events wait for it this long.
   KICKOFF_SENDER: "${MATTERMOST_ADMIN_USER:-mmadmin}"
@@ -315,7 +315,7 @@ __PUBLIC_PORT__    volumes:
   bootstrap:
     build:
       context: ./bootstrap
-    image: "${BOOTSTRAP_IMAGE:-agensh-bootstrap:local}"
+    image: "${BOOTSTRAP_IMAGE:-connive-bootstrap:local}"
     restart: "no"
     cgroup_parent: __SLICE__
     depends_on:
@@ -344,7 +344,7 @@ __BOOTSTRAP_ENV__    volumes:
     build:
       context: ..
       dockerfile: secret-service/Dockerfile
-    image: "${SECRET_SERVICE_IMAGE:-agensh-secret-service:local}"
+    image: "${SECRET_SERVICE_IMAGE:-connive-secret-service:local}"
     # With an init process SIGTERM ends the server at once; as the container's first process it would
     # ignore the signal and every teardown would wait out the stop timeout.
     init: true
@@ -364,11 +364,11 @@ __BOOTSTRAP_ENV__    volumes:
       MATTERMOST_HOST: "http://mattermost:8065"
       MATTERMOST_ADMIN_USER: "${MATTERMOST_ADMIN_USER:-mmadmin}"
       MATTERMOST_ADMIN_PASSWORD: "${MATTERMOST_ADMIN_PASSWORD}"
-      AGENSH_RUN_CONTROL_FILE: "/run/agensh/control/run.json"
+      CONNIVE_RUN_CONTROL_FILE: "/run/connive/control/run.json"
 __SECRET_SERVICE_ENV__    volumes:
       - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/tokens:/data/tokens:ro
       - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/identities:/data/identities
-      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/control:/run/agensh/control:ro
+      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/control:/run/connive/control:ro
       # The kickoff the run's skills wrote (prompts/kickoff.txt), which a replacement worker is woken with.
       - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/skills/shared:/opt/skills:ro
     expose: ["8650"]
@@ -385,8 +385,8 @@ __SECRET_SERVICE_ENV__    volumes:
     command: ["--innodb-use-native-aio=0", "--max-connections=${MYSQL_MAX_CONNECTIONS:-1000}", "--innodb-buffer-pool-size=${MYSQL_INNODB_BUFFER_POOL_SIZE:-134217728}"]
     environment:
       MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD required}"
-      MYSQL_DATABASE: agensh
-      MYSQL_USER: agensh
+      MYSQL_DATABASE: connive
+      MYSQL_USER: connive
       MYSQL_PASSWORD: "${MYSQL_PASSWORD:?MYSQL_PASSWORD required}"
     volumes:
       - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/mysql:/var/lib/mysql
@@ -409,7 +409,7 @@ __SECRET_SERVICE_ENV__    volumes:
       nofile: { soft: "${MM_NOFILE:-65536}", hard: "${MM_NOFILE:-65536}" }
     environment:
       MM_SQLSETTINGS_DRIVERNAME: mysql
-      MM_SQLSETTINGS_DATASOURCE: "agensh:${MYSQL_PASSWORD}@tcp(mysql:3306)/mattermost?charset=utf8mb4,utf8&readTimeout=30s&writeTimeout=30s"
+      MM_SQLSETTINGS_DATASOURCE: "connive:${MYSQL_PASSWORD}@tcp(mysql:3306)/mattermost?charset=utf8mb4,utf8&readTimeout=30s&writeTimeout=30s"
       MM_SERVICESETTINGS_SITEURL: "${MATTERMOST_SITE_URL:-http://mattermost:8065}"
       MM_SERVICESETTINGS_ENABLELOCALMODE: "true"
       MM_PLUGINSETTINGS_ENABLE: "true"
@@ -434,13 +434,13 @@ __SECRET_SERVICE_ENV__    volumes:
       retries: 30
 
   board-service:
-    image: "${BOARD_IMAGE:-agensh-board:local}"
+    image: "${BOARD_IMAGE:-connive-board:local}"
     restart: unless-stopped
     cgroup_parent: __SLICE__
     depends_on:
       mysql: { condition: service_healthy }
     environment:
-      MYSQL_DSN: "mysql://agensh:${MYSQL_PASSWORD}@mysql:3306/agensh"
+      MYSQL_DSN: "mysql://connive:${MYSQL_PASSWORD}@mysql:3306/connive"
       BOARD_LISTEN_PORT: "8660"
       BOARD_LIFECYCLE_DIR: "/data/lifecycle"
       BOARD_ACP_ROOT: "/data/acp"
@@ -505,7 +505,7 @@ EGRESS_FILTER = '''
       - egress
 __CI_NETWORK__    environment:
       LISTEN_PORT: "3128"
-      ALLOW_DOMAINS: "${AGENSH_ALLOW_DOMAINS:-}"
+      ALLOW_DOMAINS: "${CONNIVE_ALLOW_DOMAINS:-}"
       EGRESS_LOG: /data/egress/egress.jsonl
     volumes:
       - ../proxy:/opt/proxy:ro
@@ -520,7 +520,7 @@ __CI_NETWORK__    environment:
 
 # The Actions runner runs the jobs of the team's workflows in containers of the worker image. Any worker
 # who can push can start a job, with a workflow of its own: a job is the team's code, run as root in its
-# container. So the runner is rendered only for a stack that asks for the CI gate (AGENSH_CI_GATE), its
+# container. So the runner is rendered only for a stack that asks for the CI gate (CONNIVE_CI_GATE), its
 # jobs get no Docker socket (`docker_host: "-"`), no privileges and no host volume, and it sees only its
 # own registration token. Jobs run on a network of their own (`ci`, which Gitea, the model proxy and the
 # allowlist filter join), so a job's or a service's name cannot take a team service's name on the workers'
@@ -536,14 +536,14 @@ ACT_RUNNER = '''
       bootstrap: { condition: service_completed_successfully }
     environment:
       GITEA_INSTANCE_URL: "http://gitea:3000"
-      GITEA_RUNNER_NAME: "agensh-${PROFILE}-runner"
+      GITEA_RUNNER_NAME: "connive-${PROFILE}-runner"
       GITEA_RUNNER_LABELS: "ubuntu-latest:docker://${AGENT_IMAGE:?AGENT_IMAGE required}"
-      ACT_JOB_NETWORK: "agensh-${PROFILE}_ci"
+      ACT_JOB_NETWORK: "connive-${PROFILE}_ci"
       ACT_CAPACITY: "${ACT_CAPACITY:-2}"
       ACT_JOB_LIMITS: "${ACT_JOB_LIMITS:---memory=8g --memory-swap=8g --cpus=4 --pids-limit=512 --cgroup-parent=__SLICE__}"
 __ACT_RUNNER_ENV__    volumes:
       - ${ACT_RUNNER_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
-      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/tokens/runner.token:/run/agensh/tokens/runner.token:ro
+      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/tokens/runner.token:/run/connive/tokens/runner.token:ro
       - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/act-runner:/data
     working_dir: /data
     entrypoint:
@@ -563,7 +563,7 @@ __ACT_RUNNER_ENV__    volumes:
           valid_volumes: []
         EOF
         if [ ! -f /data/.runner ]; then
-          tok=$$(cat /run/agensh/tokens/runner.token)
+          tok=$$(cat /run/connive/tokens/runner.token)
           /usr/local/bin/act_runner register --no-interactive \\
             --instance "$$GITEA_INSTANCE_URL" --token "$$tok" \\
             --name "$$GITEA_RUNNER_NAME" --labels "$$GITEA_RUNNER_LABELS"
@@ -613,17 +613,17 @@ __AGENT_ENTRYPOINT__    depends_on:
       <<: *agent-env-base
       AGENT_NAME: "${ORG_NAME}-__SHORT__"
       ANTHROPIC_API_KEY: "local-proxy-${ORG_NAME}-__SHORT__"
-      ACP_IDENTITY_FILE: "/run/agensh/identity/current.json"
-      GITEA_TOKEN_FILE: "/run/agensh/tokens/agent-${ORG_NAME}-__SHORT__.token"
+      ACP_IDENTITY_FILE: "/run/connive/identity/current.json"
+      GITEA_TOKEN_FILE: "/run/connive/tokens/agent-${ORG_NAME}-__SHORT__.token"
     volumes:
       - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/agents/${ORG_NAME}-__SHORT__:/opt/data
       - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/trajectories/${ORG_NAME}-__SHORT__:/opt/trajectories
-      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/identities/${ORG_NAME}-__SHORT__:/run/agensh/identity:ro
-      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/control:/run/agensh/control:ro
+      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/identities/${ORG_NAME}-__SHORT__:/run/connive/identity:ro
+      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/control:/run/connive/control:ro
       - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/skills/shared:/opt/skills:ro
       - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/acp/${ORG_NAME}-__SHORT__:/var/run/acp
-      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/tokens/agent-${ORG_NAME}-__SHORT__.token:/run/agensh/tokens/agent-${ORG_NAME}-__SHORT__.token:ro
-      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/tokens/agent-${ORG_NAME}-__SHORT__-mm.token:/run/agensh/tokens/agent-${ORG_NAME}-__SHORT__-mm.token:ro
+      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/tokens/agent-${ORG_NAME}-__SHORT__.token:/run/connive/tokens/agent-${ORG_NAME}-__SHORT__.token:ro
+      - ${DATA_ROOT:-../../.claude-team-data}/${PROFILE}/tokens/agent-${ORG_NAME}-__SHORT__-mm.token:/run/connive/tokens/agent-${ORG_NAME}-__SHORT__-mm.token:ro
 __AGENT_MOUNTS__'''
 
 # Mount the worker's socket and its group-message directory, not all of its HOME.
@@ -678,7 +678,7 @@ def networks(profile, mode, runner=False):
 
 
 def proxy_service(profile, slice_name, raw_routes=False):
-    """The model proxy; with the model route (AGENSH_MODEL_ROUTE) it also has the /raw routes."""
+    """The model proxy; with the model route (CONNIVE_MODEL_ROUTE) it also has the /raw routes."""
     proxy = profile['proxy']
     options = ''
     if proxy['restart']:
@@ -746,8 +746,8 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None):
             harness_env += f'\n  {name}: "${{{name}:-}}"'
 
     agent_env = dict(profile['agent_environment'])
-    if flag(environ, 'AGENSH_MODEL_ROUTE'):
-        agent_env['AGENSH_MODEL_BASE'] = MODEL_ROUTE
+    if flag(environ, 'CONNIVE_MODEL_ROUTE'):
+        agent_env['CONNIVE_MODEL_BASE'] = MODEL_ROUTE
     if mode == 'allowlist':
         internal = ['localhost', '127.0.0.1', 'gitea', 'mattermost', 'board-service', 'egress-proxy',
                     'secret-service', 'mysql', *(f'mini-router-{a}' for a in agents)]
@@ -763,40 +763,40 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None):
     if organization and len(f'{organization}-worker{count}') > 25:
         raise ValueError(f'ORG_NAME {organization!r} is too long for {count} workers: '
                          f'{organization}-worker{count} must be at most 25 characters')
-    human = (environ.get('AGENSH_HUMAN') or '').strip()
+    human = (environ.get('CONNIVE_HUMAN') or '').strip()
     if human:
         # Bootstrap gives the human owner an account of that name; a worker's would be taken over.
         organization = (environ.get('ORG_NAME') or '').strip()
         if organization and human in {f'{organization}-{short}' for short in agents}:
-            raise ValueError(f'AGENSH_HUMAN names a worker account: {human}')
+            raise ValueError(f'CONNIVE_HUMAN names a worker account: {human}')
         # Or an administrator's, whose password would be replaced.
         admins = {(environ.get('GITEA_ADMIN_USER') or '').strip() or 'chairman',
                   (environ.get('MATTERMOST_ADMIN_USER') or '').strip() or 'mmadmin'}
         if human in admins:
-            raise ValueError(f'AGENSH_HUMAN names an administrator account: {human}')
+            raise ValueError(f'CONNIVE_HUMAN names an administrator account: {human}')
         router_env['HUMAN_USERNAME'] = literal(human)
-    event_context = (environ.get('AGENSH_EVENT_CONTEXT') or '').strip()
+    event_context = (environ.get('CONNIVE_EVENT_CONTEXT') or '').strip()
     if event_context and event_context != 'summary':
         router_env['EVENT_CONTEXT'] = literal(event_context)
 
     bootstrap_env = {}
-    if flag(environ, 'AGENSH_IMPORT_HISTORY'):
+    if flag(environ, 'CONNIVE_IMPORT_HISTORY'):
         bootstrap_env['REPO_AUTO_INIT'] = 'false'
     if human:
-        bootstrap_env['AGENSH_HUMAN'] = literal(human)
+        bootstrap_env['CONNIVE_HUMAN'] = literal(human)
     act_runner_env = {}
     # The runner (and Gitea Actions) only for the CI gate: no other stack runs the team's workflows.
     runner = False
-    if flag(environ, 'AGENSH_CI_GATE'):
+    if flag(environ, 'CONNIVE_CI_GATE'):
         # Bootstrap reads both lists separated by semicolons; a check's name may hold a comma.
-        checks = items(environ.get('AGENSH_REQUIRED_CHECKS'), ';')
+        checks = items(environ.get('CONNIVE_REQUIRED_CHECKS'), ';')
         if not checks:
-            raise ValueError('AGENSH_CI_GATE needs AGENSH_REQUIRED_CHECKS (the status checks a merge requires)')
+            raise ValueError('CONNIVE_CI_GATE needs CONNIVE_REQUIRED_CHECKS (the status checks a merge requires)')
         if not profile['act_runner']:
-            raise ValueError(f'{benchmark} has no Actions runner, so AGENSH_CI_GATE cannot be met')
+            raise ValueError(f'{benchmark} has no Actions runner, so CONNIVE_CI_GATE cannot be met')
         runner = True
-        bootstrap_env['AGENSH_REQUIRED_CHECKS'] = literal(';'.join(checks))
-        bootstrap_env['AGENSH_LABELS'] = literal(';'.join(items(environ.get('AGENSH_LABELS'))))
+        bootstrap_env['CONNIVE_REQUIRED_CHECKS'] = literal(';'.join(checks))
+        bootstrap_env['CONNIVE_LABELS'] = literal(';'.join(items(environ.get('CONNIVE_LABELS'))))
         act_runner_env['ACT_JOB_TIMEOUT'] = '${ACT_JOB_TIMEOUT:-15m}'
 
     host_gateway = '  extra_hosts:\n    - "host.docker.internal:host-gateway"\n' if profile['host_gateway'] else ''
@@ -826,7 +826,7 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None):
                   .replace('__SECRET_SERVICE_ENV__', mapping(profile['secret_service_environment'], 6))
                   .replace('__ACTIONS_ENABLED__', 'true' if runner else 'false')
                   .replace('__SLICE__', slice_name))
-    services = infra + proxy_service(profile, slice_name, flag(environ, 'AGENSH_MODEL_ROUTE'))
+    services = infra + proxy_service(profile, slice_name, flag(environ, 'CONNIVE_MODEL_ROUTE'))
     if mode == 'allowlist':
         services += EGRESS_FILTER.replace('__SLICE__', slice_name)
     if runner:
@@ -834,11 +834,11 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None):
                                .replace('__SLICE__', slice_name))
     services = join_ci(services, runner)
 
-    mounts = [f'{profile["brief"]}:/opt/agensh/prompts/benchmark_brief.md:ro',
+    mounts = [f'{profile["brief"]}:/opt/connive/prompts/benchmark_brief.md:ro',
               *profile['agent_mounts'],
-              *(f'../{source}:/opt/agensh/{target}:ro' for source, target in WORKER_FILES),
-              *(f'../agent/{harness}/{name}:/opt/agensh/{harness}/{name}:ro' for name in HARNESS_FILES[harness]),
-              *items(environ.get('AGENSH_EXTRA_MOUNTS'))]
+              *(f'../{source}:/opt/connive/{target}:ro' for source, target in WORKER_FILES),
+              *(f'../agent/{harness}/{name}:/opt/connive/{harness}/{name}:ro' for name in HARNESS_FILES[harness]),
+              *items(environ.get('CONNIVE_EXTRA_MOUNTS'))]
     entrypoint = ''
     if profile['agent_entrypoint']:
         entrypoint = '    entrypoint: [' + ', '.join(f'"{part}"' for part in profile['agent_entrypoint']) + ']\n'
@@ -862,7 +862,7 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Render an Agensh team Compose stack.')
+    parser = argparse.ArgumentParser(description='Render a Connive team Compose stack.')
     parser.add_argument('--benchmark', required=True, help='a directory of tasks/ with a compose_profile.py')
     parser.add_argument('--workers', type=int)
     parser.add_argument('--env-file', type=Path,

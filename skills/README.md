@@ -5,15 +5,14 @@ organization skill is a reusable specification of how to perform a class of task
 with multiple agents. It consists of organization-wide agent instructions, scripts,
 and protocols, together with shared and private resources.
 
-Users can steer the Agensh 1.5 organization through an event-trigger-based skill
-interface. Agent-side event triggers fire on agent activity, including the start or
+Connive skills respond to events across a team.
+Agent-side event triggers fire on agent activity, including the start or
 end of an agent session, turn, or tool call. Server-side event triggers fire on
 infrastructure events, such as a merge into the Git main branch, a message delivered
-on the message interface, or a new entry in the shared context. Currently, Agensh
-1.5's reusable instructions, hooks, and helper functions are expressed as skill
-functions.
+on the message interface, or a new entry in the shared context. Skill functions
+define reusable instructions, hooks and helpers.
 
-![Organization skills: agent-side events (the start or end of a session, turn or tool call) and server-side events (a merge into Git main, a delivered message, a new shared-context entry) trigger an organization plugin of organization-wide instructions, programmatic functions and additional custom agents, whose output goes to each agent's context and to the Agensh core infrastructure: the shared workspace, message interface and shared context](../demo/skills.svg)
+![Organization skills: agent-side events (the start or end of a session, turn or tool call) and server-side events (a merge into Git main, a delivered message, a new shared-context entry) trigger an organization plugin of organization-wide instructions, programmatic functions and additional custom agents, whose output goes to each agent's context and to the Connive core infrastructure: the shared workspace, message interface and shared context](../demo/skills.svg)
 
 ## Directory map
 

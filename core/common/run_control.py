@@ -11,7 +11,7 @@ REFRESH_CUTOFF_SECONDS = 900
 
 
 def refresh_allowed(path=None, now_ms=None):
-    path = Path(path or os.environ.get('AGENSH_RUN_CONTROL_FILE', '/run/agensh/control/run.json'))
+    path = Path(path or os.environ.get('CONNIVE_RUN_CONTROL_FILE', '/run/connive/control/run.json'))
     if not path.exists():
         return True  # No task has been started yet.
     control = json.loads(path.read_text())

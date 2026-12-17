@@ -302,7 +302,7 @@ def harness_release(config: dict) -> str:
 
 @functools.cache
 def _harness_config():
-    return load_module("agensh_harness_config", ROOT / "core/agent/harness_config.py")
+    return load_module("connive_harness_config", ROOT / "core/agent/harness_config.py")
 
 
 def harness_settings(config: dict):
@@ -394,7 +394,7 @@ def read_run_config(path: Path, defaults: dict, *, default_suite: Path, default_
         if pool.version != 4 or pool.prefixlen > 22:
             raise ValueError("subnet_pool must be an IPv4 network of at least a /22 (an attempt takes three /24s)")
     # How far apart the workers' wakes begin, by minute of the ramp (core/common/wake_schedule.py).
-    wake = load_module("agensh_wake_schedule", ROOT / "core/common/wake_schedule.py")
+    wake = load_module("connive_wake_schedule", ROOT / "core/common/wake_schedule.py")
     try:
         value["wake_schedule"] = wake.as_json(wake.parse(value.get("wake_schedule")))
     except (ValueError, TypeError) as error:

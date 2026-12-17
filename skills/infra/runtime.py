@@ -33,7 +33,7 @@ def mcp_tool_prefixes(run_config: RunConfig) -> dict[str, str]:
     """What the workers' harness puts before each MCP server's tool names (core/agent/harness_config.py):
     the prompts a skill renders name the tools as the workers call them (${MCP_BOARD}, ${MCP_GITEA},
     ${MCP_MATTERMOST})."""
-    spec = importlib.util.spec_from_file_location('agensh_harness_config', ROOT / 'core/agent/harness_config.py')
+    spec = importlib.util.spec_from_file_location('connive_harness_config', ROOT / 'core/agent/harness_config.py')
     harness_config = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(harness_config)
     harness = ((run_config.agent.get('environment') or {}).get('AGENT_HARNESS') or os.environ.get('AGENT_HARNESS')

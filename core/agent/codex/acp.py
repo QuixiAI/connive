@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Adapt native Codex app-server threads and turns to Agensh's ACP clients."""
+"""Adapt native Codex app-server threads and turns to Connive's ACP clients."""
 
 import json
 import os
@@ -149,9 +149,9 @@ class Adapter(acp_adapter.Adapter):
         if self.codex is not None:
             self.codex.close()
         self.codex = CodexProcess(self.on_event, self.on_exit)
-        self.codex.request('initialize', {'clientInfo': {'name': 'agensh', 'title': 'Agensh', 'version': '1.0'}})
+        self.codex.request('initialize', {'clientInfo': {'name': 'connive', 'title': 'Connive', 'version': '1.0'}})
         self.codex.send({'method': 'initialized', 'params': {}})
-        options = {'cwd': cwd, 'model': load_config().model, 'modelProvider': 'agensh',
+        options = {'cwd': cwd, 'model': load_config().model, 'modelProvider': 'connive',
                    'approvalPolicy': 'never', 'sandbox': 'danger-full-access'}
         if load:
             options.update(threadId=parameters['sessionId'], excludeTurns=True)

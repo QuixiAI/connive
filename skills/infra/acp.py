@@ -1,7 +1,7 @@
 """A small client for the Agent Client Protocol, to give a skill's agent its prompts.
 
 The agent's harness runs behind core/agent/acp_bridge.py in its own container; `command` is how to
-reach the bridge's socket (docker exec -i CONTAINER python3 /opt/agensh/acp_stdio.py). The
+reach the bridge's socket (docker exec -i CONTAINER python3 /opt/connive/acp_stdio.py). The
 client opens one session and sends one prompt at a time; the agent's last message is its answer.
 """
 

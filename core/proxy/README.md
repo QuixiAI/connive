@@ -11,7 +11,7 @@ so the proxy always runs the checkout's sources with every module it imports.
 | `model_proxy.py` | Relays model HTTP traffic to `UPSTREAM`: replaces the workers' placeholder key with the gateway's credential, removes unsupported fields, applies the request limits, retries selected failures, streams `text/event-stream` incrementally over HTTP/1.1 chunked encoding (buffering `/responses` only for active Codex Code Mode `functions.exec`/`functions.wait` items; an event larger than 1 MiB is passed on in pieces, unchanged and in its place), can raise the Messages output limit, meters usage, and logs per-call usage and timing |
 | `code_mode_limits.py` | Detects Codex Code Mode tool declarations (`has_code_mode_tools`), applies native Code Mode output defaults, and enforces the Codex tool-result UTF-8 byte ceiling |
 | `usage_meter.py` | Parses Responses, Chat Completions, and Anthropic Messages usage (JSON and SSE) and records per-agent JSONL metering without prompt content; the team's token budget |
-| `egress_filter.py` | Allowlist HTTP/HTTPS forward proxy for `AGENSH_NETWORK=allowlist` (package registries + `AGENSH_ALLOW_DOMAINS`, whose entries may be written as URLs or `*.domain`) with JSONL decision logging; a plain HTTP request goes to the host it was checked for, one per connection |
+| `egress_filter.py` | Allowlist HTTP/HTTPS forward proxy for `CONNIVE_NETWORK=allowlist` (package registries + `CONNIVE_ALLOW_DOMAINS`, whose entries may be written as URLs or `*.domain`) with JSONL decision logging; a plain HTTP request goes to the host it was checked for, one per connection |
 
 ## What the proxy guarantees
 
@@ -45,7 +45,7 @@ so the proxy always runs the checkout's sources with every module it imports.
   `429 budget_exhausted`, and the `token_budget` skill, in a run that has it, asks the runner to stop
   the run. A model request's body is read as JSON whatever its `Content-Type` says, and one the proxy
   cannot apply its limits to is refused.
-- **The model route.** Only a stack with it (`AGENSH_MODEL_ROUTE`, which sets
+- **The model route.** Only a stack with it (`CONNIVE_MODEL_ROUTE`, which sets
   `UPSTREAM_RAW_ROUTES`) has `/raw` and `/raw-final`. Requests under `/raw` are forwarded unchanged
   apart from the credential and the encoding asked for (and may also ask for embeddings), and are
   metered and budgeted like the others; their streams are neither merged nor paced. `/raw-final` is

@@ -51,7 +51,7 @@ SSE login; the identity service supplies each worker's current credentials.
 fails, in Gitea or in Mattermost, ends bootstrap with a non-zero exit and no
 marker, so the stack does not start on half of its accounts; the next run
 provisions again and reuses what exists. With required status checks
-(`AGENSH_CI_GATE`), a missing runner registration token is such a failure. The
+(`CONNIVE_CI_GATE`), a missing runner registration token is such a failure. The
 task runner seeds the repository and creates the task channel after bootstrap.
 
 ## Edge routes

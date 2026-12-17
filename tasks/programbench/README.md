@@ -1,6 +1,6 @@
-# Agensh on ProgramBench
+# Connive on ProgramBench
 
-ProgramBench v6 cleanroom integration for Agensh teams of any size; a one-agent
+ProgramBench v6 cleanroom integration for Connive teams of any size; a one-agent
 run is a team of one (`WORKERS=1`). For full prerequisites, image builds,
 multi-harness launch commands, monitoring, and scoring instructions, see the root
 [reproduction guide](../../REPRODUCE.md#3-part-i-programbench-experiments).
@@ -14,18 +14,18 @@ multi-harness launch commands, monitoring, and scoring instructions, see the roo
 | `prompts/` | ProgramBench's own texts: its version of the worker role (`agents.txt`, which speaks of the reference program, in place of the worker skill's), its work cycle and what it delivers (`worker/`), its parts of the tester's texts (`tester/`), the briefs, and its own wording of the idle nudge, the deadline reminders and the testers' assignments (`tester_coverage.txt`, and `tester_gaps.txt` for testers that probe the team's build). The skills' own texts are in their files ([skills/README.md](../../skills/README.md#prompts)) |
 | `tester/` | What the tester's containers run: `pbench_test_runner.py` records what the reference program does for each case of a suite and compares a program with it (released to the workers with every suite, with `run.sh` to start it and `run-cases`, with which a worker reruns the suite on its build: `bash <suite>/run-cases` from its repository root), and `pbench_compiled_main.py` packages the team's compiled `main` for the testers to probe |
 | `docker/pbench.slice` | Host systemd cgroup slice capping aggregate team memory (80% RAM, no swap) and `TasksMax >= 120000` |
-| `docker/pbench_reboot_guard.service` | Host systemd unit that runs `scripts/pbench_reboot_guard.sh` on boot to stop leftover `agensh-*` stacks without deleting data |
+| `docker/pbench_reboot_guard.service` | Host systemd unit that runs `scripts/pbench_reboot_guard.sh` on boot to stop leftover `connive-*` stacks without deleting data |
 | `scripts/Makefile` | Lifecycle commands for one profile's stack: `make -C tasks/programbench/scripts <target> PROFILE=pbench-single-node-<task>` (`help` lists them). The stack is rendered from `.env.<profile>` into `out/compose/<profile>.yml`; `up` first writes what the profile's skills begin a worker's session with, if no run has (`prep-role`), so its workers can start |
 | `scripts/lib_setup.sh` | Shared by every entry point: the task table, the defaults of a launch, `pmake`, and the resolution of `--skill-config` and the harness flags |
 | `scripts/pbench_gen_env.sh`, `scripts/pbench_profile.py` | Generate mode-600 `.env.pbench-single-node-<task-slug>` profiles with derived ports, subnets, image names, harness settings and every stack or run setting of the skill config; say what a launch expects of a profile |
-| `scripts/pbench_build_pertask_images.sh` | Build per-task worker images (`agensh-agent-<task-slug>-<harness>:<tag>`) from `core/agent/Dockerfile` and verify installed tools |
+| `scripts/pbench_build_pertask_images.sh` | Build per-task worker images (`connive-agent-<task-slug>-<harness>:<tag>`) from `core/agent/Dockerfile` and verify installed tools |
 | `scripts/lib_pbench_images.sh` | Resolves the reference cleanroom tag (it must be `task_cleanroom_v6`) for the launcher's preflight and `pbench_run.sh` |
 | `scripts/launch_single_node.sh`, `scripts/lib_launch.sh` | Preflight checks (host slice/guard, live model probe of the URL the harness will request, image/prompt verification) and single-node team launch |
 | `scripts/pbench_chain.sh`, `scripts/lib_eval_slots.sh`, `scripts/pbench_docker_sudo.sh` | One task's run, archive verification, trajectory copy (without the stack's tokens and the reference executable), cleanup and evaluation (bounded by host-wide evaluation slots, in `pbench.slice`), with the chain summary |
 | `scripts/pbench_run.sh`, `scripts/git_askpass.sh` | Single-task stack bring-up, repository seeding (Git signs in through the askpass helper, so no password is in a URL or a clone), prompt export, wake ramp with kickoffs, skills runtime lifecycle, submission export, lifecycle dump, and shutdown |
 | `scripts/pbench_skills.py` | Validates the selected `SKILL_CONFIG` (`--check`: its hooks, briefs, the workers' role and kickoff, and the wake schedule) and writes `<data>/control/run.json` and `<data>/skills/run.json`; `--export DIR` writes what the run's skills begin a worker's session with (`prompts/agents.md`, `prompts/kickoff.txt`, `briefs.md`) |
 | `scripts/team_status.py` | Read-only status summary for a running team (containers, native activity, event queue, token usage, board entries, PRs): `team_status.py <profile>` |
-| `scripts/pbench_reboot_guard.sh` | Boot-time guard script stopping running `agensh-*` Compose projects |
+| `scripts/pbench_reboot_guard.sh` | Boot-time guard script stopping running `connive-*` Compose projects |
 | `scripts/pbench_submission.py` | Exports final committed `main` HEAD into a ProgramBench `submission.tar.gz` archive |
 | `scripts/pbench_score_report.py` | Computes canonical-kept scores from `<task-id>.eval.json` using ProgramBench's official helpers |
 

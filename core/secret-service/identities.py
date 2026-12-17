@@ -28,7 +28,7 @@ PLUGIN_BUNDLE = Path('/app/retired-accounts.tar.gz')
 # skill's own, for a stack whose skills have written none.
 KICKOFF_FILE = Path(os.environ.get('KICKOFF_FILE', '/opt/skills/prompts/kickoff.txt'))
 # The task's brief as the runner gave it; issue #1 holds it too, but any worker can edit that.
-TASK_BRIEF_FILE = Path(os.environ.get('TASK_BRIEF_FILE', '/run/agensh/control/task_brief.md'))
+TASK_BRIEF_FILE = Path(os.environ.get('TASK_BRIEF_FILE', '/run/connive/control/task_brief.md'))
 DEFAULT_KICKOFF = 'New task. ${TASK_BRIEF}\n'
 
 
@@ -128,7 +128,7 @@ class Identities:
         plugins, _ = request('GET', self.mm_host + '/api/v4/plugins', authorization=authorization)
         if any(plugin['id'] == name and plugin['version'] == version for plugin in plugins.get('active', [])):
             return
-        boundary = 'agensh-retired-' + secrets.token_hex(16)
+        boundary = 'connive-retired-' + secrets.token_hex(16)
         upload = urllib.request.Request(self.mm_host + '/api/v4/plugins', plugin_upload(PLUGIN_BUNDLE, boundary),
             {'Authorization': authorization, 'Content-Type': 'multipart/form-data; boundary=' + boundary}, method='POST')
         with urllib.request.urlopen(upload, timeout=60) as response:
@@ -317,7 +317,7 @@ class Identities:
         user = git('GET', '/users/' + username, missing=True)
         if user is None:
             user = git('POST', '/admin/users', dict(username=username, password=password,
-                email=username + '@agensh.local', must_change_password=False))
+                email=username + '@connive.local', must_change_password=False))
         git('PATCH', '/admin/users/' + username, dict(source_id=0, login_name=username,
             password=password, must_change_password=False, max_repo_creation=0,
             allow_create_organization=False, allow_git_hook=False))
@@ -328,10 +328,10 @@ class Identities:
         for token in prior:
             request('DELETE', self.git_host + f'/api/v1/users/{username}/tokens/{token["id"]}', authorization=user_auth)
         token, _ = request('POST', self.git_host + f'/api/v1/users/{username}/tokens',
-                           dict(name='agensh-agent', scopes=SCOPES), user_auth)
+                           dict(name='connive-agent', scopes=SCOPES), user_auth)
         mm_user = mm('GET', '/users/username/' + username, missing=True)
         if mm_user is None:
-            mm_user = mm('POST', '/users', dict(username=username, password=password, email=username + '@agensh.local'))
+            mm_user = mm('POST', '/users', dict(username=username, password=password, email=username + '@connive.local'))
         for team in pending['mm_teams']:
             mm('POST', f'/teams/{team}/members', dict(team_id=team, user_id=mm_user['id']))
         for channel in pending['channels']:
@@ -399,10 +399,10 @@ class Identities:
         # Each account has its own DM, so a retried rotation must not wake it twice.
         post = next((p for p in posts['posts'].values()
                      if p['user_id'] == admin['id'] and
-                     p.get('props', {}).get('agensh_restart_turn') == turn_id), None)
+                     p.get('props', {}).get('connive_restart_turn') == turn_id), None)
         if post is None:
             post = mm('POST', '/posts', dict(channel_id=channel['id'], message=message,
-                       props=dict(agensh_restart_turn=turn_id)))
+                       props=dict(connive_restart_turn=turn_id)))
         identity = dict(identity, wake_turn_id=turn_id, wake_post_id=post['id'],
                         wake_created_at=post['create_at'])
         save(self.root / identity['worker'] / 'current.json', identity)

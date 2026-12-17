@@ -1,6 +1,6 @@
 """The peer review: a PR that touches one of the paths in `review_paths` needs one peer's approval.
 
-The skill posts the status `agensh/review` on every open PR: success when it touches none of the paths or a
+The skill posts the status `connive/review` on every open PR: success when it touches none of the paths or a
 peer approved it, pending otherwise. Paths rather than changed-line counts decide, because agents could split
 PRs to stay under a size threshold. Only approvals by someone other than the author count, and a later change
 request by the same reviewer withdraws theirs. Without paths every PR passes, so that the stack's merge rules
@@ -25,7 +25,7 @@ from typing import Any
 from ..infra.config import SkillConfig
 from ..infra.context import SkillContext
 
-REVIEW_CHECK = 'agensh/review'
+REVIEW_CHECK = 'connive/review'
 # How many of a PR's files are read (50 to a page). A PR that changes this many or more is not checked against
 # the paths: it is held back, for its author to split.
 FILE_LIMIT = 1000
@@ -56,7 +56,7 @@ def _listed(paths):
 
 
 def review_status(files, reviews, author, patterns, protected=(), owner=''):
-    """The agensh/review status for a PR: (state, description)."""
+    """The connive/review status for a PR: (state, description)."""
     latest = {}
     for review in sorted(reviews or [], key=lambda r: (r.get('submitted_at') or '', r.get('id', 0))):
         login = (review.get('user') or {}).get('login', '')
@@ -86,13 +86,13 @@ def register_peer_review(
     paths: list[str] | tuple[str, ...] = (),
     protected: list[str] | tuple[str, ...] = (),
 ) -> None:
-    """Register the hook that posts `agensh/review` on every open PR, and the workers' brief about it.
+    """Register the hook that posts `connive/review` on every open PR, and the workers' brief about it.
 
     Prompt: `peer_review_brief`."""
     config.prompt_defaults(PROMPTS)
     config.param('peer_review_enabled', enabled, description='Hold PRs that touch review_paths until a peer approves them')
     config.param('peer_review_every', check_every, description='Seconds between peer-review status updates')
-    config.param('review_paths', list(paths), description='File globs requiring one peer approval (agensh/review)')
+    config.param('review_paths', list(paths), description='File globs requiring one peer approval (connive/review)')
     config.param('protected_paths', list(protected), description="File globs only the human owner's approval lets a PR change")
     config.param('human', '', description='The human owner (empty = fully autonomous)')
     config.state(peer_review_files={})  # head sha -> the files the PR changes there (null: FILE_LIMIT or more)
@@ -125,7 +125,7 @@ def register_peer_review(
         enabled=lambda cfg: bool(cfg.get('peer_review_enabled')),
     )
     def _peer_review(ctx: SkillContext) -> None:
-        """Post `agensh/review` on every open PR head: without review paths, every PR passes."""
+        """Post `connive/review` on every open PR head: without review paths, every PR passes."""
         pulls = ctx.open_pulls()
         if pulls is None:
             return
@@ -163,7 +163,7 @@ def register_peer_review(
 
 PROMPTS = {
     'peer_review_brief': (
-        '**Peer review.** PRs that touch ${PATHS} merge only after a peer approves them (`agensh/review`): '
+        '**Peer review.** PRs that touch ${PATHS} merge only after a peer approves them (`connive/review`): '
         'ask one by direct message, and review peers\' PRs promptly when asked.\n'
     ),
 }

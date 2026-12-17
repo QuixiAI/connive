@@ -76,24 +76,24 @@ RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh \
     && chmod 0711 /root
 
 # The worker's role and the benchmark brief are not part of the image: the run's skills write the
-# role to /opt/skills/prompts/agents.md, and the team stack mounts the brief at /opt/agensh/prompts/
+# role to /opt/skills/prompts/agents.md, and the team stack mounts the brief at /opt/connive/prompts/
 # (core/tools/gen_compose_prod.py).
-COPY core/agent/mcp/            /opt/agensh/mcp/
-COPY core/agent/config/         /opt/agensh/config/
-COPY core/agent/entrypoint.sh core/agent/askpass.sh /opt/agensh/
+COPY core/agent/mcp/            /opt/connive/mcp/
+COPY core/agent/config/         /opt/connive/config/
+COPY core/agent/entrypoint.sh core/agent/askpass.sh /opt/connive/
 COPY core/agent/acp_bridge.py core/agent/acp_watchdog.py core/agent/acp_events.py core/agent/acp_stdio.py \
      core/agent/acp_adapter.py core/agent/archive.py core/agent/worker_session.py core/agent/harness_config.py \
-     core/agent/check_harness.py core/common/run_control.py /opt/agensh/
-RUN chmod +x /opt/agensh/entrypoint.sh /opt/agensh/askpass.sh /opt/agensh/acp_bridge.py
+     core/agent/check_harness.py core/common/run_control.py /opt/connive/
+RUN chmod +x /opt/connive/entrypoint.sh /opt/connive/askpass.sh /opt/connive/acp_bridge.py
 
 ENV AGENT_HOME=/opt/data AGENT_NODE=/opt/agentrt/bin/node
-ENTRYPOINT ["/opt/agensh/entrypoint.sh"]
+ENTRYPOINT ["/opt/connive/entrypoint.sh"]
 
 FROM common AS copilot
 COPY --from=copilot_install /usr/local/bin/node /opt/agentrt/bin/node
 COPY --from=copilot_install /opt/copilot-cli /opt/copilot-cli
-COPY --from=copilot_install /opt/copilot-cli/node_modules/@github/copilot/package.json /opt/agensh/copilot/release.json
-COPY core/agent/copilot/ /opt/agensh/copilot/
+COPY --from=copilot_install /opt/copilot-cli/node_modules/@github/copilot/package.json /opt/connive/copilot/release.json
+COPY core/agent/copilot/ /opt/connive/copilot/
 # Keep the selected Copilot dependency and private Node; never use the task's Node.
 RUN pkgdir=/opt/copilot-cli/node_modules/@github/copilot; \
     bin="$(/opt/agentrt/bin/node -e "const p=require('${pkgdir}/package.json');const b=p.bin;console.log(typeof b==='string'?b:Object.values(b)[0])")"; \
@@ -107,8 +107,8 @@ ENV AGENT_HARNESS=copilot COPILOT_CLI_VERSION=${COPILOT_CLI_VERSION} \
 FROM common AS pi
 COPY --from=pi_install /usr/local/bin/node /opt/agentrt/bin/node
 COPY --from=pi_install /opt/pi-cli /opt/pi-cli
-COPY --from=pi_install /opt/pi-cli/node_modules/@earendil-works/pi-coding-agent/package.json /opt/agensh/pi/release.json
-COPY core/agent/pi/ /opt/agensh/pi/
+COPY --from=pi_install /opt/pi-cli/node_modules/@earendil-works/pi-coding-agent/package.json /opt/connive/pi/release.json
+COPY core/agent/pi/ /opt/connive/pi/
 RUN printf '%s\n' '#!/bin/sh' \
         'exec /opt/agentrt/bin/node /opt/pi-cli/node_modules/@earendil-works/pi-coding-agent/dist/rpc-entry.js "$@"' \
         > /usr/local/bin/pi-wrapped \
@@ -121,14 +121,14 @@ FROM common AS codex
 # Codex is native. This Node binary is only for the existing team MCP helpers.
 COPY --from=codex_install /usr/local/bin/node /opt/agentrt/bin/node
 COPY --from=codex_install /opt/codex-native /opt/codex-cli
-COPY --from=codex_install /opt/codex-install/node_modules/@openai/codex/package.json /opt/agensh/codex/release.json
-COPY core/agent/codex/ /opt/agensh/codex/
+COPY --from=codex_install /opt/codex-install/node_modules/@openai/codex/package.json /opt/connive/codex/release.json
+COPY core/agent/codex/ /opt/connive/codex/
 RUN printf '%s\n' '#!/bin/sh' 'export PATH="/opt/codex-cli/codex-path:$PATH"' \
         'exec /opt/codex-cli/bin/codex "$@"' > /usr/local/bin/codex-wrapped \
     && chmod +x /usr/local/bin/codex-wrapped \
     && CODEX_HOME=/opt/codex-build-check /usr/local/bin/codex-wrapped --version \
     && rm -rf /opt/codex-build-check
-RUN /usr/local/bin/codex-wrapped debug models --bundled > /opt/agensh/codex/models.json
+RUN /usr/local/bin/codex-wrapped debug models --bundled > /opt/connive/codex/models.json
 ARG CODEX_CLI_VERSION
 ENV AGENT_HARNESS=codex CODEX_CLI_VERSION=${CODEX_CLI_VERSION} CODEX_BIN=/usr/local/bin/codex-wrapped
 
@@ -136,8 +136,8 @@ FROM common AS claude
 # Claude Code is native; Node remains only for the shared MCP helpers.
 COPY --from=claude_install /usr/local/bin/node /opt/agentrt/bin/node
 COPY --from=claude_install /opt/claude-native /opt/claude-cli
-COPY --from=claude_install /opt/claude-native/release.json /opt/agensh/claude/release.json
-COPY core/agent/claude/ /opt/agensh/claude/
+COPY --from=claude_install /opt/claude-native/release.json /opt/connive/claude/release.json
+COPY core/agent/claude/ /opt/connive/claude/
 RUN printf '%s\n' '#!/bin/sh' 'exec /opt/claude-cli/claude "$@"' > /usr/local/bin/claude-wrapped \
     && chmod +x /usr/local/bin/claude-wrapped \
     && /usr/local/bin/claude-wrapped --version

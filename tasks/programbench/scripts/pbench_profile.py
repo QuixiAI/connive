@@ -72,7 +72,7 @@ STACK_TUNABLES = ('PBENCH_PUBLIC_PORT', 'EDGE_BIND', 'UPSTREAM_RESPONSE_VERBOSIT
                   'MYSQL_MAX_CONNECTIONS', 'MYSQL_INNODB_BUFFER_POOL_SIZE', 'ACT_CAPACITY', 'ACT_JOB_LIMITS',
                   'ACT_JOB_NETWORK', 'ACT_JOB_TIMEOUT')
 # What a runner sets while a run is in progress (core/scripts/compose.py forwards these).
-RUN_VARIABLES = frozenset({'PBENCH_BIN', 'AGENSH_RUN_START_MS', 'KICKOFF_WAIT_MS'})
+RUN_VARIABLES = frozenset({'PBENCH_BIN', 'CONNIVE_RUN_START_MS', 'KICKOFF_WAIT_MS'})
 
 
 def read_profile(path):
@@ -162,7 +162,7 @@ def task_environment(cfg, task, environ, caller):
 
 def image_name(task, harness, values):
     """The task's worker image, as pbench_build_pertask_images.sh tags it."""
-    return f"agensh-agent-{task_slug(task)}-{harness}:{values.get('AGENT_IMAGE_TAG') or values.get('TAG') or 'pbench'}"
+    return f"connive-agent-{task_slug(task)}-{harness}:{values.get('AGENT_IMAGE_TAG') or values.get('TAG') or 'pbench'}"
 
 
 def stack_slice():
@@ -315,13 +315,13 @@ def generate(out, mode, task, index, port_base, octet, workers, flags, environ=N
     # The wake ramp as the runner reads it, checked here; the settings it replaced are refused, not ignored.
     for retired in RETIRED_WAKE_SETTINGS:
         if environ.get(retired):
-            sys.exit(f'FATAL: {retired} is no longer a setting: the wake ramp is AGENSH_WAKE_SCHEDULE '
+            sys.exit(f'FATAL: {retired} is no longer a setting: the wake ramp is CONNIVE_WAKE_SCHEDULE '
                      '(setup(wake_schedule=...)), such as 30:-60,3:61-')
-    if task_env.get('AGENSH_WAKE_SCHEDULE'):
+    if task_env.get('CONNIVE_WAKE_SCHEDULE'):
         try:
-            task_env['AGENSH_WAKE_SCHEDULE'] = wake_schedule.text(wake_schedule.parse(task_env['AGENSH_WAKE_SCHEDULE']))
+            task_env['CONNIVE_WAKE_SCHEDULE'] = wake_schedule.text(wake_schedule.parse(task_env['CONNIVE_WAKE_SCHEDULE']))
         except ValueError as error:
-            sys.exit(f"FATAL: AGENSH_WAKE_SCHEDULE={task_env['AGENSH_WAKE_SCHEDULE']!r}: {error}")
+            sys.exit(f"FATAL: CONNIVE_WAKE_SCHEDULE={task_env['CONNIVE_WAKE_SCHEDULE']!r}: {error}")
 
     profile = f'pbench-{mode}-{short}'
     suffix = task_env.get('PROFILE_SUFFIX', '')

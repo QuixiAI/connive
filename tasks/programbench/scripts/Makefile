@@ -18,7 +18,7 @@ $(error PROFILE=$(PROFILE) is not a single-node profile; use PROFILE=pbench-sing
 endif
 endif
 ENV_FILE := $(ROOT)/.env.$(PROFILE)
-PROJECT  := agensh-$(PROFILE)
+PROJECT  := connive-$(PROFILE)
 
 profile_value = $(shell grep -E '^$(1)=' $(ENV_FILE) 2>/dev/null | tail -n1 | cut -d= -f2-)
 ENV_DATA_ROOT := $(call profile_value,DATA_ROOT)

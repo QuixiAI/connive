@@ -1,6 +1,6 @@
 {
-  "id": "agensh-retired-accounts",
-  "name": "Agensh retired accounts",
+  "id": "connive-retired-accounts",
+  "name": "Connive retired accounts",
   "description": "Reject messages to deactivated worker accounts.",
   "version": "0.1.5",
   "min_server_version": "10.6.0",

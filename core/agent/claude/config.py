@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from harness_config import REQUEST_TIMEOUT_MS, load_config, write_private_json as write_private
 
-# Keep Agensh in charge of peers and scheduling. Skills and local coding tools stay enabled.
+# Keep Connive in charge of peers and scheduling. Skills and local coding tools stay enabled.
 TOOLS = ('Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Skill',
          'TodoWrite', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate')
 

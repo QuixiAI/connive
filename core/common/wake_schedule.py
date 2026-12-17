@@ -8,7 +8,7 @@ after it, is written
 
     {30: [None, 60], 3: [61, None]}       in a skill config's setup(wake_schedule=...)
     {"30": [null, 60], "3": [61, null]}   in a JSON run configuration
-    30:-60,3:61-                          in a profile (AGENSH_WAKE_SCHEDULE) or on the command line
+    30:-60,3:61-                          in a profile (CONNIVE_WAKE_SCHEDULE) or on the command line
 
 The ranges must cover every minute from 1 on, each once. A worker whose wake begins in minute m of the ramp
 is followed after the stagger of minute m; a stagger of 0 wakes the next worker at once. ProgramBench's runner

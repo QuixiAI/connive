@@ -111,7 +111,7 @@ reload it, a new session starts with a notice to re-read the task. Ended
 generations are never reloaded: generation markers bind retirement to the
 originating session, and native rollouts are archived from worker HOME before
 each refresh.
-`AGENSH_RUN_START_MS` aligns event timestamps across workers, otherwise router
+`CONNIVE_RUN_START_MS` aligns event timestamps across workers, otherwise router
 startup supplies the time origin.
 
 ### Completion receipts and uncertain deliveries
@@ -216,7 +216,7 @@ sets these; the defaults are the router's.
 | `KICKOFF_WAIT_MS`, `KICKOFF_SENDER` | How long a fresh session waits for its kickoff, and who sends kickoffs (above) |
 | `HUMAN_USERNAME` | The product owner: their direct messages, their posts that mention the worker (by its slot, its current account, `@all`, `@channel` or `@here`), and their Gitea comments that a notification is about are urgent |
 | `EVENT_CONTEXT` | `inline`: Gitea events carry the latest comment's author and opening text, and replies their thread's start |
-| `AGENSH_RUN_START_MS` | The run's start, for event times relative to it |
+| `CONNIVE_RUN_START_MS` | The run's start, for event times relative to it |
 | `ACP_INIT_TIMEOUT_MS`, `MATTERMOST_WS_HANDSHAKE_MS`, `MATTERMOST_WS_LIVENESS_MS`, `MATTERMOST_CATCHUP_LOOKBACK_MS` | Connection deadlines and the first catch-up's window (above) |
 | `ACP_LOG_CHUNKS` | `1`: log the size of every chunk the worker's socket sends (never its content) |
 

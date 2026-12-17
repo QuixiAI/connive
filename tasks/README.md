@@ -12,7 +12,7 @@ in [`skills/`](../skills/README.md).
 | Path | What it is |
 |---|---|
 | `prompts/` | The task's own texts: its briefs, the parts of the skills' texts left to the task (`worker/`, `tester/`), and its own wording of any skill's text ([skills/README.md](../skills/README.md#prompts)) |
-| `scripts/` | The task's runner, which launches, runs and scores its runs (shell scripts and a `Makefile` for ProgramBench, `uv run agensh-deepswe` for DeepSWE) |
+| `scripts/` | The task's runner, which launches, runs and scores its runs (shell scripts and a `Makefile` for ProgramBench, `uv run connive-deepswe` for DeepSWE) |
 | `skill_pack.py` | The task's skill pack: one Python file that picks the skills its runs use and sets their defaults, containers and task-specific functions ([skills/README.md](../skills/README.md#writing-a-pack)) |
 | the rest | Image layers, host units and configurations, listed in each task's guide ([ProgramBench](programbench/README.md), [DeepSWE-Hard](deepswe/README.md), [software project example](software_project_example/README.md)) |
 

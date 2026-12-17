@@ -13,11 +13,11 @@ its lifecycle hooks run with `python3 -m skills lifecycle`. Import or copy it an
 `config.setup(...)` for your project repository.
 
 The lifecycle hooks are for the runner that drives the project. They take their inputs from the context
-(`--context-json`) or the environment: AGENSH_TASK_OUT (the task's output directory), AGENSH_GITEA_URL
-(the team repository, for sync and export), AGENSH_PROFILE and AGENSH_DATA_DIR (the stack and its data,
+(`--context-json`) or the environment: CONNIVE_TASK_OUT (the task's output directory), CONNIVE_GITEA_URL
+(the team repository, for sync and export), CONNIVE_PROFILE and CONNIVE_DATA_DIR (the stack and its data,
 for evaluate), AGENT_IMAGE and DOCKER. `prepare` writes what the stack is to be rendered with to
-`<task_out>/compose.env`, and the scheduled sync runs when the skill runtime has AGENSH_GITEA_URL and
-AGENSH_TASK_OUT (the same directory as `export`'s). `before_pause` and `resume` are texts for that runner, for
+`<task_out>/compose.env`, and the scheduled sync runs when the skill runtime has CONNIVE_GITEA_URL and
+CONNIVE_TASK_OUT (the same directory as `export`'s). `before_pause` and `resume` are texts for that runner, for
 when it pauses a run (the token budget asks it to) and resumes it.
 """
 
@@ -49,7 +49,7 @@ from tasks.software_project_example.tools.policy import (ALLOWLIST_PROXY, CODEOW
                                                           MODEL_ROUTE, proxy_environment, render_codeowners)
 
 
-IDENTITY = ('-c', 'user.name=Agensh', '-c', 'user.email=agensh@localhost')
+IDENTITY = ('-c', 'user.name=Connive', '-c', 'user.email=connive@localhost')
 NO_LFS = (
     '-c', 'filter.lfs.process=',
     '-c', 'filter.lfs.smudge=',
@@ -57,7 +57,7 @@ NO_LFS = (
     '-c', 'filter.lfs.required=false',
 )
 GH_CREDENTIAL = ('-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential')
-WORKFLOW_COMMITS = '^(Add|Remove) the Agensh team workflow$'
+WORKFLOW_COMMITS = '^(Add|Remove) the Connive team workflow$'
 TRUSTED_RUN = 'git config --global --add safe.directory "*" && eval "$1"'
 GITHUB_REPO_RE = re.compile(r'^(?:https?://github\.com/|git@github\.com:|github\.com/)([^/\s]+/[^/\s]+?)(?:\.git)?/?$')
 # The user and password a URL may carry (the team repository's, as a driver passes it).
@@ -86,11 +86,11 @@ NETWORK_RULES = {
 config = SkillConfig('software-project-example')
 
 # What both the stack (a setup field) and the skills (a parameter of the same name) read: set it here, once. A
-# run that changes one at launch changes both (AGENSH_HUMAN and SKILL_PARAMS human=..., say).
+# run that changes one at launch changes both (CONNIVE_HUMAN and SKILL_PARAMS human=..., say).
 HUMAN = ''            # the human product owner's account ('' = fully autonomous)
 NETWORK = 'auto'      # auto | open | allowlist | offline
 ALLOW_DOMAINS = []    # domains the allowlist network reaches besides the package registries
-PROJECT_MODEL_ROUTE = True  # the project's own model calls through AGENSH_MODEL_BASE
+PROJECT_MODEL_ROUTE = True  # the project's own model calls through CONNIVE_MODEL_BASE
 MAX_MODEL_TOKENS = 0  # the team's model-token budget (0 = none): the proxy's hard cap and the token_budget skill's
 
 config.setup(
@@ -124,7 +124,7 @@ config.param('goal', '', description='Project goal text placed in issue #1 and t
 config.param('seed', 'git', description='Seed mode: "git" (clone upstream) or "empty" (new repo)')
 config.param('upstream', '', description='Upstream git URL or github.com/owner/repo')
 config.param('base_branch', 'main', description='Upstream base branch to import/sync')
-config.param('delivery_branch', 'agensh/{run_id}', description='Delivery branch template on upstream')
+config.param('delivery_branch', 'connive/{run_id}', description='Delivery branch template on upstream')
 config.param('history', 'full', description='Import history mode: "full" or "snapshot"')
 config.param('sanitize', '', description='Optional host sanitize script path (snapshot mode only)')
 config.param('acceptance_pr', [], description='PR check commands (run on every PR)')
@@ -134,9 +134,9 @@ config.param('private_dir', '', description='Optional host held-out directory mo
 config.param('ci_timeout_minutes', 15, description='Gitea Actions job timeout in minutes (the CI gate\'s workflow)')
 config.param('network', NETWORK, description='Network mode: auto | open | allowlist | offline')
 config.param('allow_domains', list(ALLOW_DOMAINS), description='Extra allowed domains for allowlist egress mode')
-config.param('model_route', PROJECT_MODEL_ROUTE, description='Expose AGENSH_MODEL_BASE for project model calls')
-config.param('protected_paths', ['.gitea/workflows/**', '.gitea/CODEOWNERS', '.agensh/**'],
-             description="File globs a PR changes only with the owner's approval, or never without an owner (agensh/review)")
+config.param('model_route', PROJECT_MODEL_ROUTE, description='Expose CONNIVE_MODEL_BASE for project model calls')
+config.param('protected_paths', ['.gitea/workflows/**', '.gitea/CODEOWNERS', '.connive/**'],
+             description="File globs a PR changes only with the owner's approval, or never without an owner (connive/review)")
 config.param('human', HUMAN, description='Optional human product owner username (empty = fully autonomous)')
 config.param('delivery_enabled', True, description='Push delivery branch / open PR on export (False = local only)')
 
@@ -214,7 +214,7 @@ config.prompt('resume', (
 # What the worker skill's role leaves to the task (skills/library/worker.py): the brief it carries and the parts
 # of it. They are templates that `prepare` renders for the project into <task_out>/prompts/
 # (benchmark_brief.txt, worker/<name>.txt), the directory the runner that drives the project puts first among
-# the run's prompt directories (AGENSH_TASK_PROMPTS); the pack's own come after anything there.
+# the run's prompt directories (CONNIVE_TASK_PROMPTS); the pack's own come after anything there.
 config.prompt_defaults({'worker/requirements': '', 'benchmark_brief': """# Current task: ${PROJECT}
 
 ## Goal
@@ -254,7 +254,7 @@ the goal touches.
    has them. You do not need to sync code with others during implementation.
 4. Run the PR checks on your branch:
 ${ACCEPTANCE_PR}
-5. Push and open a PR. Gitea Actions runs the PR checks on it (`agensh / pr`); merge to
+5. Push and open a PR. Gitea Actions runs the PR checks on it (`connive / pr`); merge to
    `main` once they pass, for example by merging with `merge_when_checks_succeed`. If the
    checks fail, fix the branch and push again. If the merge is refused, merge the latest
    `main` into your branch, re-run the checks, and push again.
@@ -262,8 +262,8 @@ ${ACCEPTANCE_PR}
    then go back to 1.
 """, 'worker/delivery': (
     'Only what is merged into `main` is delivered. Every push to `main` runs the full suite\n'
-    '(`agensh / main`). If it fails, the author of the breaking merge is alerted first and only\n'
-    'PRs titled `[fix-main] ...` or labeled `fix-main` can merge (`agensh/main-health`) until\n'
+    '(`connive / main`). If it fails, the author of the breaking merge is alerted first and only\n'
+    'PRs titled `[fix-main] ...` or labeled `fix-main` can merge (`connive/main-health`) until\n'
     '`main` passes again, so fixing `main` comes before new work. ${PROTECTED_RULE} '
     'Record the architecture and the decisions you make in the\n'
     'repository (for example in `ARCHITECTURE.md`) so reviewers and later runs can follow them.\n'
@@ -360,10 +360,10 @@ def _add_workflow_and_codeowners(
     protected_paths: list[str],
 ) -> list[str]:
     # The jobs reach package registries through the allowlist proxy, and with the model route checks may
-    # call models through AGENSH_MODEL_BASE.
+    # call models through CONNIVE_MODEL_BASE.
     environment = proxy_environment(ALLOWLIST_PROXY) if network == 'allowlist' else {}
     if model_route:
-        environment['AGENSH_MODEL_BASE'] = MODEL_ROUTE
+        environment['CONNIVE_MODEL_BASE'] = MODEL_ROUTE
     files = {WORKFLOW_PATH: render_workflow(pr_commands, main_commands, timeout_minutes=timeout_minutes,
                                             environment=environment)}
     if human:
@@ -376,14 +376,14 @@ def _add_workflow_and_codeowners(
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding='utf-8')
         _run_git(*IDENTITY, 'add', rel, cwd=clone)
-    _run_git(*IDENTITY, 'commit', '--quiet', '-m', 'Add the Agensh team workflow', cwd=clone)
+    _run_git(*IDENTITY, 'commit', '--quiet', '-m', 'Add the Connive team workflow', cwd=clone)
     return list(files)
 
 
 def _snapshot_tree(clone: Path, upstream: str, base_branch: str, base_sha: str, sanitize: str) -> str:
     if sanitize:
         subprocess.run([sanitize, str(clone)], cwd=clone, check=True)
-    _run_git('checkout', '--quiet', '--orphan', 'agensh-snapshot', cwd=clone)
+    _run_git('checkout', '--quiet', '--orphan', 'connive-snapshot', cwd=clone)
     _run_git('add', '--all', cwd=clone)
     _run_git(
         *IDENTITY, 'commit', '--quiet', '--allow-empty', '-m',
@@ -398,7 +398,7 @@ def _remove_workflow_files(checkout: Path, paths: list[str]) -> bool:
     if not present:
         return False
     _run_git('rm', '--quiet', *present, cwd=checkout)
-    _run_git(*IDENTITY, 'commit', '--quiet', '-m', 'Remove the Agensh team workflow', cwd=checkout)
+    _run_git(*IDENTITY, 'commit', '--quiet', '-m', 'Remove the Connive team workflow', cwd=checkout)
     return True
 
 
@@ -447,7 +447,7 @@ def _replay_onto_upstream(
     ) or ''
     _run_git(
         *IDENTITY, 'commit', '--quiet', '-m',
-        f'Agensh team changes ({run_id})\n\nThe team worked on a sanitized snapshot of '
+        f'Connive team changes ({run_id})\n\nThe team worked on a sanitized snapshot of '
         f'{prepare_meta["base_branch"]} at {prepare_meta["base_sha"][:12]}. Its commits:\n\n{subjects}',
         cwd=work,
     )
@@ -462,7 +462,7 @@ def _replay_onto_upstream(
 @config.lifecycle('prepare')
 def prepare_project(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
     """Import upstream repository (or create empty seed), add CI/CODEOWNERS, render task prompts."""
-    task_out = Path(ctx.get('task_out') or os.environ.get('AGENSH_TASK_OUT', '.')).resolve()
+    task_out = Path(ctx.get('task_out') or os.environ.get('CONNIVE_TASK_OUT', '.')).resolve()
     task_out.mkdir(parents=True, exist_ok=True)
     project_name = str(ctx.get('project_name') or cfg.get('project_name') or 'software-project')
     goal = str(ctx.get('goal') if 'goal' in ctx else cfg.get('goal')).strip() + '\n'
@@ -512,7 +512,7 @@ def prepare_project(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
         else base_sha
     )
     network, network_reason = resolve_network(network_mode, upstream, visibility_fn=visibility_fn)
-    agensh_files = (
+    connive_files = (
         _add_workflow_and_codeowners(
             clone,
             pr_commands=pr_cmds,
@@ -551,7 +551,7 @@ def prepare_project(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
         ),
         'MODEL_RULE': (
             "\n7. Model calls made by the project's own code (experiments, evaluation scripts) go to "
-            '`$AGENSH_MODEL_BASE`, which forwards them unchanged with the credential added; use it as the '
+            '`$CONNIVE_MODEL_BASE`, which forwards them unchanged with the credential added; use it as the '
             "API base URL and send no key. These calls count against the team's token budget."
             if model_route
             else ''
@@ -575,9 +575,9 @@ def prepare_project(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
         dest.chmod(0o644)
 
     (task_out / 'compose.env').write_text(
-        f'AGENSH_TASK_PROMPTS={prompts_dir}\n'
-        f'AGENSH_RUN_NETWORK={network}\n'
-        f'AGENSH_ALLOW_DOMAINS={",".join(allow_domains)}\n',
+        f'CONNIVE_TASK_PROMPTS={prompts_dir}\n'
+        f'CONNIVE_RUN_NETWORK={network}\n'
+        f'CONNIVE_ALLOW_DOMAINS={",".join(allow_domains)}\n',
         encoding='utf-8',
     )
     write_json_atomic(task_out / 'brief_vars.json', {'GOAL': goal, 'UPSTREAM': source_label})
@@ -593,7 +593,7 @@ def prepare_project(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
         'network': network,
         'network_reason': network_reason,
         'allow_domains': allow_domains,
-        'agensh_files': agensh_files,
+        'connive_files': connive_files,
         'human': human,
     }
     write_json_atomic(task_out / 'prepare.json', meta)
@@ -603,12 +603,12 @@ def prepare_project(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
 @config.lifecycle('sync')
 def sync_upstream(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
     """Fetch upstream base_branch and merge into team Gitea main (or open a conflict issue)."""
-    task_out = Path(ctx.get('task_out') or os.environ.get('AGENSH_TASK_OUT', '.')).resolve()
+    task_out = Path(ctx.get('task_out') or os.environ.get('CONNIVE_TASK_OUT', '.')).resolve()
     upstream = str(ctx.get('upstream') if 'upstream' in ctx else cfg.get('upstream') or '').strip()
     base_branch = str(ctx.get('base_branch') or cfg.get('base_branch') or 'main')
     history = str(ctx.get('history') or cfg.get('history') or 'full')
-    phase = str(ctx.get('phase') or os.environ.get('AGENSH_SYNC_PHASE') or 'manual')
-    gitea_url = str(ctx.get('gitea_url') or os.environ.get('AGENSH_GITEA_URL') or '').strip()
+    phase = str(ctx.get('phase') or os.environ.get('CONNIVE_SYNC_PHASE') or 'manual')
+    gitea_url = str(ctx.get('gitea_url') or os.environ.get('CONNIVE_GITEA_URL') or '').strip()
     gitea_api = ctx.get('gitea_api')  # optional callable(method, path, body) -> (status, data)
 
     if not upstream:
@@ -616,7 +616,7 @@ def sync_upstream(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
     if history == 'snapshot':
         return {'result': 'skipped', 'reason': 'snapshot_import'}
     if not gitea_url:
-        raise SkillError('sync requires gitea_url or AGENSH_GITEA_URL')
+        raise SkillError('sync requires gitea_url or CONNIVE_GITEA_URL')
 
     sync_path = task_out / 'sync.json'
     record = _read_json(sync_path, {'history': []})
@@ -682,23 +682,23 @@ def sync_upstream(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
 @config.lifecycle('export')
 def export_delivery(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
     """Strip team workflow files, summarize changes (highlighting protected paths), and deliver."""
-    task_out = Path(ctx.get('task_out') or os.environ.get('AGENSH_TASK_OUT', '.')).resolve()
+    task_out = Path(ctx.get('task_out') or os.environ.get('CONNIVE_TASK_OUT', '.')).resolve()
     prepare_meta = _read_json(task_out / 'prepare.json')
     if not isinstance(prepare_meta, dict):
         raise SkillError('prepare.json is missing; prepare hook must run before export')
-    gitea_url = str(ctx.get('gitea_url') or os.environ.get('AGENSH_GITEA_URL') or '').strip()
+    gitea_url = str(ctx.get('gitea_url') or os.environ.get('CONNIVE_GITEA_URL') or '').strip()
     if not gitea_url:
-        raise SkillError('export requires gitea_url or AGENSH_GITEA_URL')
+        raise SkillError('export requires gitea_url or CONNIVE_GITEA_URL')
 
     project_name = str(ctx.get('project_name') or cfg.get('project_name') or 'software-project')
     goal = str(ctx.get('goal') if 'goal' in ctx else cfg.get('goal') or '').strip()
     upstream = str(ctx.get('upstream') if 'upstream' in ctx else prepare_meta.get('upstream') or '').strip()
-    delivery_branch_tpl = str(ctx.get('delivery_branch') or cfg.get('delivery_branch') or 'agensh/{run_id}')
+    delivery_branch_tpl = str(ctx.get('delivery_branch') or cfg.get('delivery_branch') or 'connive/{run_id}')
     protected = list(ctx.get('protected_paths') if 'protected_paths' in ctx else cfg.get('protected_paths') or [])
     delivery_on = (
         bool(ctx['delivery_enabled'])
         if 'delivery_enabled' in ctx
-        else (os.environ.get('AGENSH_DELIVERY', 'on') != 'off' and bool(cfg.get('delivery_enabled')))
+        else (os.environ.get('CONNIVE_DELIVERY', 'on') != 'off' and bool(cfg.get('delivery_enabled')))
     )
 
     checkout = task_out / '_deliver'
@@ -707,7 +707,7 @@ def export_delivery(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
     # The final acceptance runs the team's code over this checkout: no credential stays in its configuration.
     _run_git('remote', 'set-url', 'origin', _without_credential(gitea_url), cwd=checkout)
     team_head = _run_git('rev-parse', 'HEAD', cwd=checkout, capture=True) or ''
-    _remove_workflow_files(checkout, list(prepare_meta.get('agensh_files') or []))
+    _remove_workflow_files(checkout, list(prepare_meta.get('connive_files') or []))
     head = _run_git('rev-parse', 'HEAD', cwd=checkout, capture=True) or ''
 
     sync_record = _read_json(task_out / 'sync.json', {})
@@ -766,7 +766,7 @@ def export_delivery(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
                 else 'No protected paths were changed.'
             )
             body_text = (
-                f'Delivered by an Agensh team run (`{run_id}`) for **{project_name}**.\n\n'
+                f'Delivered by a Connive team run (`{run_id}`) for **{project_name}**.\n\n'
                 f'## Goal\n\n{goal}\n\n## Changes\n\n{commits} team commit(s) on top of '
                 f'`{prepare_meta["base_branch"]}` at `{prepare_meta["base_sha"][:12]}`.\n\n'
                 f'```\n{stat or "(no file changes)"}\n```\n\n'
@@ -778,7 +778,7 @@ def export_delivery(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
             try:
                 created = subprocess.run(
                     ['gh', 'pr', 'create', '--repo', github_repo, '--base', prepare_meta['base_branch'],
-                     '--head', branch, '--title', f'Agensh: {project_name} ({run_id})',
+                     '--head', branch, '--title', f'Connive: {project_name} ({run_id})',
                      '--body-file', str(body_path)],
                     capture_output=True, text=True,
                 )
@@ -830,11 +830,11 @@ def evaluate_delivery(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
     commands of an allowlist run join the team network behind its filtering proxy, and `model_route` gives
     them the final evaluation's route. That route is open while they run, which leaves their model calls
     out of the team's token budget, when the proxy keeps its ledger in the profile's data directory
-    (`data_dir` or AGENSH_DATA_DIR; by default `<profile>` under DATA_ROOT or the repository's data root).
+    (`data_dir` or CONNIVE_DATA_DIR; by default `<profile>` under DATA_ROOT or the repository's data root).
     Without the stack only an open run's commands have a network. Run this once the workers are stopped:
     while the route is open, it is open to everything on the team network.
     """
-    task_out = Path(ctx.get('task_out') or os.environ.get('AGENSH_TASK_OUT', '.')).resolve()
+    task_out = Path(ctx.get('task_out') or os.environ.get('CONNIVE_TASK_OUT', '.')).resolve()
     checkout = task_out / '_deliver'
     if not checkout.is_dir():
         raise SkillError(f'{checkout} is missing; export must run before evaluate')
@@ -851,26 +851,26 @@ def evaluate_delivery(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
     if not image and commands:
         raise SkillError('evaluate requires image or AGENT_IMAGE')
     docker = shlex.split(str(ctx.get('docker') or os.environ.get('DOCKER') or 'sudo -n docker'))
-    profile = str(ctx.get('profile') or os.environ.get('AGENSH_PROFILE') or '').strip()
+    profile = str(ctx.get('profile') or os.environ.get('CONNIVE_PROFILE') or '').strip()
     model_route = bool(ctx.get('model_route') if 'model_route' in ctx else cfg.get('model_route'))
     private_dir = str(ctx.get('private_dir') if 'private_dir' in ctx else cfg.get('private_dir') or '').strip()
     runner = ctx.get('runner')  # optional test override: fn(cmd_list) -> CompletedProcess
 
-    data_dir = str(ctx.get('data_dir') or os.environ.get('AGENSH_DATA_DIR')
+    data_dir = str(ctx.get('data_dir') or os.environ.get('CONNIVE_DATA_DIR')
                    or (ctx.get('run_config') or {}).get('data') or '').strip()
     if not data_dir and profile:
         # Where the stack generator keeps a profile's data (core/tools/gen_compose_prod.py).
         data_dir = str(Path(os.environ.get('DATA_ROOT') or ROOT / '.claude-team-data') / profile)
 
     policy = str(prepare_meta.get('network') or 'open')
-    team_net = f'agensh-{profile}_default' if profile else ''
+    team_net = f'connive-{profile}_default' if profile else ''
     stack = bool(team_net) and (
         runner is not None
         or subprocess.run([*docker, 'network', 'inspect', team_net], capture_output=True).returncode == 0
     )
     environment = {}
     if model_route and stack:
-        environment['AGENSH_MODEL_BASE'] = FINAL_MODEL_ROUTE
+        environment['CONNIVE_MODEL_BASE'] = FINAL_MODEL_ROUTE
     if policy == 'allowlist' and stack:
         environment.update(proxy_environment(ALLOWLIST_PROXY))
     if environment:
@@ -882,11 +882,11 @@ def evaluate_delivery(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
         network, network_args = 'none', ['--network', 'none']
     for name, value in environment.items():
         network_args += ['-e', f'{name}={value}']
-    private_args = ['-v', f'{private_dir}:/private:ro', '-e', 'AGENSH_PRIVATE_DIR=/private'] if private_dir else []
+    private_args = ['-v', f'{private_dir}:/private:ro', '-e', 'CONNIVE_PRIVATE_DIR=/private'] if private_dir else []
     limit = float(ctx.get('acceptance_timeout') or cfg.get('acceptance_timeout') or 3600)
 
     # The proxy looks for the gate in its usage volume, which a stack that keeps the token ledger has.
-    gate = Path(data_dir) / 'usage' / 'final-evaluation.open' if data_dir and 'AGENSH_MODEL_BASE' in environment else None
+    gate = Path(data_dir) / 'usage' / 'final-evaluation.open' if data_dir and 'CONNIVE_MODEL_BASE' in environment else None
     if gate is not None and not gate.parent.is_dir():
         gate = None
     # A gate that somebody else opened is theirs to close.
@@ -903,7 +903,7 @@ def evaluate_delivery(cfg: SkillConfig, ctx: dict[str, Any]) -> dict[str, Any]:
         ours = bool(commands) and gate is not None and not already and _final_route_gate(gate, True, docker)
         for index, cmd in enumerate(commands, 1):
             started = time.monotonic()
-            name = f'agensh-acceptance-{os.getpid()}-{index}'
+            name = f'connive-acceptance-{os.getpid()}-{index}'
             argv = [
                 *docker, 'run', '--rm', *network_args, '--entrypoint', 'bash', '--name', name,
                 '-v', f'{checkout}:/work', *private_args, '-w', '/work',
@@ -965,11 +965,11 @@ def run_scheduled_sync(ctx: SkillContext) -> None:
     """Trigger the scheduled pre-delivery upstream sync so conflicts can be resolved in a PR."""
     if ctx.end <= float(ctx.params['sync_before_end']):
         return
-    gitea_url = os.environ.get('AGENSH_GITEA_URL', '').strip()
+    gitea_url = os.environ.get('CONNIVE_GITEA_URL', '').strip()
     # The task's output directory, where export reads the sync's record, not the runtime's own.
-    task_out = os.environ.get('AGENSH_TASK_OUT', '').strip()
+    task_out = os.environ.get('CONNIVE_TASK_OUT', '').strip()
     if not gitea_url or not task_out:
-        ctx.log('scheduled_sync skipped: AGENSH_GITEA_URL and AGENSH_TASK_OUT are not both set')
+        ctx.log('scheduled_sync skipped: CONNIVE_GITEA_URL and CONNIVE_TASK_OUT are not both set')
         return
     try:
         result = sync_upstream(

@@ -1,4 +1,4 @@
-"""Docker-backed host for running skills against a live Agensh Compose stack.
+"""Docker-backed host for running skills against a live Connive Compose stack.
 
     events      each worker's bridge appends its session, turn and tool events to
                 <data>/acp/<worker>/events.jsonl and touches <data>/acp/<worker>/activity;
@@ -56,7 +56,7 @@ OUTPUT_HEAD, OUTPUT_TAIL = 20_000, 60_000
 RELAY_SOURCE = Path(relay_module.__file__).read_text(encoding='utf-8')
 BOARD_OPERATOR = 'harness'
 MODEL_PROXY = 'egress-proxy'
-LABEL = 'agensh.skill.project'
+LABEL = 'connive.skill.project'
 # The events the host makes of the stack's services, when a hook watches them: each has its feed, read with a
 # cursor. A feed whose cursor was lost is read to its end in at most this many looks (the board's are 200 entries).
 WATCH_FEEDS = ('board.entry', 'chat.message', 'repo.push')
@@ -65,7 +65,7 @@ HISTORY_LOOKS = 5000
 STANDALONE = (
     'mkdir -p /opt/data/home /skills/in /skills/out '
     '&& chown {uid}:{uid} /opt/data /opt/data/home /skills/out '
-    '&& exec bash /opt/agensh/entrypoint.sh standalone'
+    '&& exec bash /opt/connive/entrypoint.sh standalone'
 )
 HARNESS_FILES = dict(
     copilot=('config.sh',),
@@ -505,7 +505,7 @@ class AcpConversation(Conversation):
         self.rounds = 0
         self.client = AcpClient(
             # -s: this Python is the container's root, and loads nothing from a home the agent can write.
-            [*host.docker.command, 'exec', '-i', env.container, 'python3', '-s', '/opt/agensh/acp_stdio.py'],
+            [*host.docker.command, 'exec', '-i', env.container, 'python3', '-s', '/opt/connive/acp_stdio.py'],
             env.spec.workdir,
             transcript=self.record / 'acp.jsonl',
             stderr=self.record / 'acp.stderr.log',
@@ -630,12 +630,12 @@ class DockerHost(Host):
     def bridge_mounts(self, harness: str) -> list[tuple[str, str, str]]:
         """Mount the checkout's bridge, config, and harness adapter over the image's copy."""
         mounts: list[tuple[Path, str, str]] = [
-            (ROOT / 'core/agent' / name, '/opt/agensh/' + name, 'ro') for name in BRIDGE_FILES
+            (ROOT / 'core/agent' / name, '/opt/connive/' + name, 'ro') for name in BRIDGE_FILES
         ]
-        mounts.append((ROOT / 'core/agent/config/harness.json', '/opt/agensh/config/harness.json', 'ro'))
-        mounts.append((ROOT / 'core/common/run_control.py', '/opt/agensh/run_control.py', 'ro'))
+        mounts.append((ROOT / 'core/agent/config/harness.json', '/opt/connive/config/harness.json', 'ro'))
+        mounts.append((ROOT / 'core/common/run_control.py', '/opt/connive/run_control.py', 'ro'))
         mounts += [
-            (ROOT / 'core/agent' / harness / name, f'/opt/agensh/{harness}/{name}', 'ro')
+            (ROOT / 'core/agent' / harness / name, f'/opt/connive/{harness}/{name}', 'ro')
             for name in HARNESS_FILES.get(harness, ())
         ]
         return [(str(source), target, mode) for source, target, mode in mounts if source.exists()]

@@ -1,6 +1,6 @@
-# Agensh on DeepSWE-Hard
+# Connive on DeepSWE-Hard
 
-This runner keeps Agensh's Gitea, Mattermost, shared context, and equal-peer
+This runner keeps Connive's Gitea, Mattermost, shared context, and equal-peer
 collaboration. One team submits one integrated patch from Gitea `main`; nothing
 is committed on a worker's behalf. The patch and its Git tree are frozen before
 shutdown. One worker is a team of one: it runs on the same stack as a larger
@@ -176,7 +176,7 @@ usage entry; `summary.json` lists their cost per attempt as `skills_cost_usd`.
 
 | Path | Responsibility |
 |---|---|
-| `scripts/` | The runner, a Python package on pinned Harbor (`pyproject.toml`, `uv.lock`; `uv run agensh-deepswe <command>`); [below](#the-runner-scripts) |
+| `scripts/` | The runner, a Python package on pinned Harbor (`pyproject.toml`, `uv.lock`; `uv run connive-deepswe <command>`); [below](#the-runner-scripts) |
 | `skill_pack.py` | DeepSWE's skill pack: the skills its runs can use with their defaults, the tester's containers, and how a suite is released and run on `main` |
 | `prompts/` | DeepSWE's own texts: its parts of the worker's role (`worker/`) and of the tester's texts (`tester/`), and its briefs |
 | `tester/` | What the tester's containers run: `run_cases.py` runs a suite's cases on a repository (released with every suite, with `run-cases`, with which a worker reruns the suite: `bash <suite>/run-cases` from its repository root), and `review.py` writes the workers' review of a release |
@@ -227,7 +227,7 @@ as JSON, anything else as YAML). Keep downloaded tasks and run state under
 ignored by Git and kept out of every image build's context by the repository's
 `.dockerignore`. A checkout that is not a Git repository (a release archive) can
 plan too: the plan records the sources' hashes, and no commit.
-Default image tags include content hashes and do not replace existing Agensh
+Default image tags include content hashes and do not replace existing Connive
 image tags.
 
 The experiment model environment file must be mode 600 and contain:
@@ -252,8 +252,8 @@ ambient GitHub or debug tokens.
 Download and verify the pinned task definitions, then create a plan:
 
 ```bash
-uv run agensh-deepswe download --config configs/deepswe-run.local.json
-uv run agensh-deepswe plan --config configs/deepswe-run.local.json
+uv run connive-deepswe download --config configs/deepswe-run.local.json
+uv run connive-deepswe plan --config configs/deepswe-run.local.json
 ```
 
 Both commands make **no model calls**. Download records package refs and file
@@ -289,14 +289,14 @@ run from silently mixing prompt versions.
 Build shared services and per-task workers:
 
 ```bash
-uv run agensh-deepswe prepare --run-dir /absolute/path/to/new/deepswe-run
+uv run connive-deepswe prepare --run-dir /absolute/path/to/new/deepswe-run
 ```
 
 Preparation makes **no model calls**. It checks each official image's base commit
 and tracked files, builds the harness and MCP tooling on that image, verifies the
 CLI version and supported CLI flags without network access, and records resolved
 image IDs in `prepared.json`. Dependencies and toolchains from the task image
-remain available to Agensh's non-root worker.
+remain available to Connive's non-root worker.
 Build logs are private run artifacts. This phase may download images and packages.
 
 ## Inference and official evaluation
@@ -304,7 +304,7 @@ Build logs are private run artifacts. This phase may download images and package
 After prompt review, inference is an explicit separate command:
 
 ```bash
-uv run agensh-deepswe run --run-dir /absolute/path/to/new/deepswe-run
+uv run connive-deepswe run --run-dir /absolute/path/to/new/deepswe-run
 ```
 
 `--workers 1`, `--workers 2`, or `--workers 4` selects preplanned team sizes.
@@ -313,7 +313,7 @@ for each task/repeat. Set both trial counts to the same value when pairing. Both
 teams wait for their counterpart's setup and share one start time and deadline.
 The worker cap applies to their combined size, so a cap of 16 permits five
 concurrent pairs (15 agent workers).
-Only one new Agensh DeepSWE inference job runs at a time. Team sizes run separately
+Only one new Connive DeepSWE inference job runs at a time. Team sizes run separately
 with the same active-worker cap unless `--paired` is selected. There are no automatic trial retries or reused
 attempt directories. Task setup and image installation precede the inference
 clock; model initialization and queueing are inside it. The clock starts before
@@ -335,7 +335,7 @@ five-task groups with eight repeats of the one-agent team and one run of each
 `single_trials: 8`, `team_trials: 1`, and `max_active_workers: 44`, then launch:
 
 ```bash
-uv run agensh-deepswe campaign --run-dir /absolute/path/to/run --stagger-seconds 300 --evaluation-workers 4
+uv run connive-deepswe campaign --run-dir /absolute/path/to/run --stagger-seconds 300 --evaluation-workers 4
 ```
 
 This creates 22 independent chains covering 110 submissions. Each chain runs its
@@ -405,7 +405,7 @@ to the worker user, so agents fetch and commit in the task workspace; a containe
 that restarts keeps its checkout. Sessions start in `/app`, so they see the
 repository's own instructions. The team instructions stay in `/work/AGENTS.md`,
 and for each worker account the bridge installs them where the harness reads
-instructions in any directory (Copilot: `/opt/agensh-instructions`, loaded through
+instructions in any directory (Copilot: `/opt/connive-instructions`, loaded through
 `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`; given `/work` instead, Copilot also listed
 `/work/AGENTS.md` as a file to read, and nearly every worker read the
 instructions a second time). When a worker retires, its successor starts on
@@ -450,8 +450,8 @@ is in its status and the runner exits non-zero.
 Grade the frozen submissions through Harbor:
 
 ```bash
-uv run agensh-deepswe evaluate --run-dir /absolute/path/to/new/deepswe-run
-uv run agensh-deepswe report --run-dir /absolute/path/to/new/deepswe-run
+uv run connive-deepswe evaluate --run-dir /absolute/path/to/new/deepswe-run
+uv run connive-deepswe report --run-dir /absolute/path/to/new/deepswe-run
 ```
 
 The evaluator's `PatchReplayAgent` makes no model calls. It checks the source
@@ -460,7 +460,7 @@ checks that the Git tree matches the frozen submission, and commits it for the
 task's official collect hook. Harbor then runs the official separate verifier
 with its original limits, tests, and grading logic. Evaluation is sequential and
 does not overlap inference unless invoked separately by the operator. Harbor's
-process must itself have Docker access: the configurable Agensh `docker` command
+process must itself have Docker access: the configurable Connive `docker` command
 prefix (`sudo -n docker` by default) does not change Harbor's Docker executable,
 so the user who runs `evaluate` or `campaign` needs to be able to run `docker`.
 
@@ -487,7 +487,7 @@ readable by root only
 no file of an attempt holds the gateway credential. Look through an attempt
 directory before publishing it.
 
-Reporting counts one reward per Agensh run and sums every worker's usage/cost.
+Reporting counts one reward per Connive run and sums every worker's usage/cost.
 It deduplicates usage IDs and uses the locked local LiteLLM price map (a model
 it lists under a provider prefix, such as `anthropic.claude-opus-5-5`, is found
 too); missing usage/prices remain unknown. A model the map does not list (the

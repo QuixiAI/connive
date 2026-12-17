@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Expose native Claude Code stream-json sessions through Agensh's ACP interface."""
+"""Expose native Claude Code stream-json sessions through Connive's ACP interface."""
 
 import json
 import os
@@ -238,7 +238,7 @@ class Adapter:
         try:
             if method == 'initialize':
                 self.result(identifier, {'protocolVersion': 1, 'agentCapabilities': {'loadSession': True},
-                    'agentInfo': {'name': 'agensh-claude', 'version': '1.0'}})
+                    'agentInfo': {'name': 'connive-claude', 'version': '1.0'}})
             elif method in ('session/new', 'session/load'):
                 self.result(identifier, self.open_session(params, method == 'session/load'))
             elif method == 'session/prompt':

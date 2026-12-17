@@ -1,7 +1,7 @@
-"""Replay Agensh's frozen submission through Harbor's official DeepSWE verifier.
+"""Replay Connive's frozen submission through Harbor's official DeepSWE verifier.
 
 This agent makes no model calls. The actual native sessions belong to the source
-Agensh attempt; replay only transfers its committed tree to Harbor for grading.
+Connive attempt; replay only transfers its committed tree to Harbor for grading.
 """
 
 from __future__ import annotations
@@ -55,11 +55,11 @@ class PatchReplayAgent(BaseAgent):
         self.submission = json.loads((self.source / "submission.json").read_text())
         self.patch = self.source / "model.patch"
         if sha256(self.patch.read_bytes()) != self.submission["patch_sha256"]:
-            raise ValueError("Agensh submission checksum mismatch")
+            raise ValueError("Connive submission checksum mismatch")
 
     @staticmethod
     def name():
-        return "agensh-patch-replay"
+        return "connive-patch-replay"
 
     def version(self):
         return "0.1.0"
@@ -72,7 +72,7 @@ class PatchReplayAgent(BaseAgent):
         tree = self.submission["tree_id"]
         if not re.fullmatch(r"[0-9a-f]{40,64}", base):
             raise ValueError("Invalid base commit")
-        await environment.upload_file(self.patch, "/tmp/agensh-model.patch")
+        await environment.upload_file(self.patch, "/tmp/connive-model.patch")
         # All paths and metadata are host-controlled; source files arrive only via git apply.
         command = (
             "set -eu; cd /app; "
@@ -85,20 +85,20 @@ class PatchReplayAgent(BaseAgent):
             # tracked ones are the base's, checked above): the submission's version takes its place.
             created = created_paths(self.patch.read_bytes())
             if created:
-                listing = self.logs_dir / "agensh-created-paths"
+                listing = self.logs_dir / "connive-created-paths"
                 listing.write_bytes(b"\0".join(created) + b"\0")
-                await environment.upload_file(listing, "/tmp/agensh-created-paths")
-                command += "xargs -0 -r rm -rf -- < /tmp/agensh-created-paths; "
-            command += "git -c core.hooksPath=/dev/null apply --index --binary /tmp/agensh-model.patch; "
+                await environment.upload_file(listing, "/tmp/connive-created-paths")
+                command += "xargs -0 -r rm -rf -- < /tmp/connive-created-paths; "
+            command += "git -c core.hooksPath=/dev/null apply --index --binary /tmp/connive-model.patch; "
         command += (
             f"test \"$(git write-tree)\" = {shlex.quote(tree)}; "
             "if ! git diff --cached --quiet; then "
-            "git -c core.hooksPath=/dev/null -c user.name=Agensh "
-            "-c user.email=agensh@deepswe.local commit -qm 'Agensh frozen submission'; fi"
+            "git -c core.hooksPath=/dev/null -c user.name=Connive "
+            "-c user.email=connive@deepswe.local commit -qm 'Connive frozen submission'; fi"
         )
         result = await environment.exec(command, user="root")
         if result.return_code != 0:
-            raise RuntimeError("Agensh patch replay failed: " + (result.stderr or result.stdout or ""))
+            raise RuntimeError("Connive patch replay failed: " + (result.stderr or result.stdout or ""))
         status = json.loads((self.source / "status.json").read_text())
         usages = status.get("usage", [])
         context.n_input_tokens = sum_known([u.get("input_tokens") for u in usages])
@@ -107,5 +107,5 @@ class PatchReplayAgent(BaseAgent):
         context.cost_usd = sum_known([u.get("cost_usd") for u in usages])
         context.metadata = dict(source_attempt=str(self.source), workers=status["workers"],
                                 submitted_commit=self.submission["head_commit"],
-                                patch_sha256=self.submission["patch_sha256"], inference="external Agensh native sessions")
-        (self.logs_dir / "agensh-submission.json").write_text(json.dumps(context.metadata, indent=2) + "\n")
+                                patch_sha256=self.submission["patch_sha256"], inference="external Connive native sessions")
+        (self.logs_dir / "connive-submission.json").write_text(json.dumps(context.metadata, indent=2) + "\n")

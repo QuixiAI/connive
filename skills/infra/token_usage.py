@@ -19,15 +19,15 @@ FINAL_EVALUATION = 'final-evaluation'
 
 
 def token_query_timeout(default: float = DEFAULT_TOKEN_QUERY_S) -> float:
-    raw = os.environ.get('AGENSH_TOKEN_QUERY_S', '').strip()
+    raw = os.environ.get('CONNIVE_TOKEN_QUERY_S', '').strip()
     if not raw:
         return default
     try:
         value = float(raw)
     except ValueError as error:
-        raise ValueError('AGENSH_TOKEN_QUERY_S must be positive') from error
+        raise ValueError('CONNIVE_TOKEN_QUERY_S must be positive') from error
     if not math.isfinite(value) or value <= 0:
-        raise ValueError('AGENSH_TOKEN_QUERY_S must be positive')
+        raise ValueError('CONNIVE_TOKEN_QUERY_S must be positive')
     return value
 
 
@@ -118,10 +118,10 @@ def query_proxy_usage(
     timeout: float = DEFAULT_TOKEN_QUERY_S,
 ) -> dict[str, Any] | None:
     if not math.isfinite(timeout) or timeout <= 0:
-        raise ValueError('AGENSH_TOKEN_QUERY_S must be positive')
+        raise ValueError('CONNIVE_TOKEN_QUERY_S must be positive')
     deadline = time.monotonic() + timeout
     docker_cmd = [str(part) for part in docker]
-    project_name = project if project.startswith('agensh-') else f'agensh-{project}'
+    project_name = project if project.startswith('connive-') else f'connive-{project}'
     try:
         code, text = _output(
             [

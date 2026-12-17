@@ -7,7 +7,7 @@ It uses the task-agnostic
 [skills](../../skills/README.md) `worker` (the workers' role and kickoff, with
 this pack's parts of the role: its work cycle and what it delivers), `ci_gate`
 (main keeps passing its full suite;
-only fix-main PRs merge while it fails), `peer_review` (`agensh/review` for the
+only fix-main PRs merge while it fails), `peer_review` (`connive/review` for the
 `review_paths`, and for the `protected_paths`, which only the owner's approval
 lets a PR change, and no PR without an owner), `backlog_sync`, `token_budget`, `issue_guard`,
 `progress_digest`, `deadline`, `idle_watchdog` and `silence_watchdog`, with its
@@ -32,14 +32,14 @@ such a pack uses (`ci_gate`, `human`, `labels`, `import_history`,
 
 Its lifecycle steps (`python3 -m skills lifecycle prepare|sync|export|evaluate`)
 are for the runner that drives such a project, and take their inputs from
-`--context-json` or the environment (`AGENSH_TASK_OUT`, `AGENSH_GITEA_URL`,
-`AGENSH_PROFILE`, `AGENSH_DATA_DIR`, `AGENT_IMAGE`, `DOCKER`). `prepare`
+`--context-json` or the environment (`CONNIVE_TASK_OUT`, `CONNIVE_GITEA_URL`,
+`CONNIVE_PROFILE`, `CONNIVE_DATA_DIR`, `AGENT_IMAGE`, `DOCKER`). `prepare`
 resolves the `auto` network and writes what the stack is to be rendered with
-to `<task_out>/compose.env` (`AGENSH_RUN_NETWORK`, `AGENSH_ALLOW_DOMAINS`, and
-as `AGENSH_TASK_PROMPTS` the directory where it renders the project's brief and
+to `<task_out>/compose.env` (`CONNIVE_RUN_NETWORK`, `CONNIVE_ALLOW_DOMAINS`, and
+as `CONNIVE_TASK_PROMPTS` the directory where it renders the project's brief and
 its parts of the role, `<task_out>/prompts/`, which the driver puts first among
 the run's prompt directories); the scheduled upstream sync
-runs when the skill runtime has `AGENSH_GITEA_URL`. `evaluate` runs the final
+runs when the skill runtime has `CONNIVE_GITEA_URL`. `evaluate` runs the final
 acceptance commands under the run's network policy (behind the allowlist
 filter on the team network, or with no network when the stack is gone) and
 holds the proxy's `/raw-final` route open for them, through the gate file in
@@ -54,13 +54,13 @@ besides the lifecycle steps:
   [`core/tools/README.md`](../../core/tools/README.md)): a job is the team's
   code, and a workflow can pass Docker options of its own.
 - Push the prepared repository (`<task_out>/.seed_git`) as the administrator
-  before the workers wake. The protected paths are held by the `agensh/review`
+  before the workers wake. The protected paths are held by the `connive/review`
   status rather than Gitea's protected file patterns, which would refuse that
   push too.
 - Put `<task_out>/prompts/` first among the run's prompt directories
-  (`AGENSH_TASK_PROMPTS`): without it, the role's parts keep their
+  (`CONNIVE_TASK_PROMPTS`): without it, the role's parts keep their
   placeholders (`${ACCEPTANCE_PR}`, `${PROTECTED_RULE}`, ...).
-- Give the skill runtime `AGENSH_GITEA_URL` and `AGENSH_TASK_OUT` for the
+- Give the skill runtime `CONNIVE_GITEA_URL` and `CONNIVE_TASK_OUT` for the
   scheduled sync, act on the token budget's stop request (the pack's
   `before_pause` and `resume` texts are for pausing and resuming the run), and
   run `evaluate` once the workers are stopped. Each acceptance command has

@@ -5,7 +5,7 @@
 
 Compose prefers the caller's environment to --env-file, so a variable left over in a shell would
 silently replace the profile's value. The command therefore runs with a minimal environment: what
-Docker needs, plus the run-scoped variables named here (AGENSH_RUN_START_MS always, and each
+Docker needs, plus the run-scoped variables named here (CONNIVE_RUN_START_MS always, and each
 --forward NAME). With --sudo they are passed as arguments to `env`, because sudo does not keep the
 caller's environment; credentials stay in the env file and never reach a command line.
 """
@@ -20,7 +20,7 @@ import sys
 DOCKER_ENVIRONMENT = ('PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'TERM', 'TMPDIR', 'XDG_RUNTIME_DIR',
                       'DOCKER_HOST', 'DOCKER_CONFIG', 'DOCKER_CONTEXT', 'DOCKER_CERT_PATH', 'DOCKER_TLS_VERIFY')
 # Set by a runner while a run is in progress; no profile holds it.
-RUN_VARIABLES = ('AGENSH_RUN_START_MS',)
+RUN_VARIABLES = ('CONNIVE_RUN_START_MS',)
 
 
 def main():

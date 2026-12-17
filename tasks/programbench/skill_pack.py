@@ -60,7 +60,7 @@ TESTER_TOOLS = (
 TOOL_MOUNTS = [(str(source), target, 'ro') for source, target in TESTER_TOOLS]
 # Where the system records and runs a suite. Its path in a recorded output reads <SUITE_ROOT>, as a worker's copy
 # does in a rerun; a path no program prints by chance, so that only the suite's own is taken for it.
-SUITE_DIR = '/opt/agensh-suite'
+SUITE_DIR = '/opt/connive-suite'
 SCORING_ENV = dict(CANDIDATE='/workspace/executable', SUITE_ROOT=SUITE_DIR, JOBS='8')
 SCORING_LIMITS = dict(cpus=4, memory='8g', pids=512)
 

@@ -21,7 +21,7 @@ WORKDIR /app
 COPY --from=build /build/package.json ./package.json
 COPY --from=build /build/dist ./dist
 COPY --from=build /build/node_modules ./node_modules
-COPY --from=sources /source.sha256 /opt/agensh-source.sha256
+COPY --from=sources /source.sha256 /opt/connive-source.sha256
 ENV NODE_ENV=production
 EXPOSE 8645
 CMD ["node", "dist/main.js"]

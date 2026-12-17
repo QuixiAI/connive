@@ -4133,7 +4133,7 @@ z
     </g>
    </g>
    <g id="text_20">
-    <!-- Agensh 1.5 · GPT 6.1 Sol (high, Codex) -->
+    <!-- Reference · GPT 6.1 Sol (high, Codex) -->
     <g style="fill: #0b0b0b" transform="translate(200.161523 284.66797) scale(0.105 -0.105)">
      <defs>
       <path id="DejaVuSans-24" d="M 2188 4044 
@@ -4287,16 +4287,7 @@ L 3513 3500
 z
 " transform="scale(0.015625)"/>
      </defs>
-     <use xlink:href="#DejaVuSans-24"/>
-     <use xlink:href="#DejaVuSans-4a" transform="translate(68.40625 0)"/>
-     <use xlink:href="#DejaVuSans-48" transform="translate(131.890625 0)"/>
-     <use xlink:href="#DejaVuSans-51" transform="translate(193.421875 0)"/>
-     <use xlink:href="#DejaVuSans-56" transform="translate(256.796875 0)"/>
-     <use xlink:href="#DejaVuSans-4b" transform="translate(308.890625 0)"/>
-     <use xlink:href="#DejaVuSans-3" transform="translate(372.265625 0)"/>
-     <use xlink:href="#DejaVuSans-14" transform="translate(404.046875 0)"/>
-     <use xlink:href="#DejaVuSans-11" transform="translate(467.671875 0)"/>
-     <use xlink:href="#DejaVuSans-18" transform="translate(499.453125 0)"/>
+     <text transform="scale(1 -1)" font-family="DejaVu Sans, sans-serif" font-size="100" textLength="563" lengthAdjust="spacingAndGlyphs">Reference</text>
      <use xlink:href="#DejaVuSans-3" transform="translate(563.078125 0)"/>
      <use xlink:href="#DejaVuSans-79" transform="translate(594.859375 0)"/>
      <use xlink:href="#DejaVuSans-3" transform="translate(626.640625 0)"/>
@@ -4496,7 +4487,7 @@ z
     </g>
    </g>
    <g id="text_21">
-    <!-- Agensh 1.5 · Claude Opus 5.5 (xhigh, Claude Code) -->
+    <!-- Reference · Claude Opus 5.5 (xhigh, Claude Code) -->
     <g style="fill: #0b0b0b" transform="translate(453.966211 284.66797) scale(0.105 -0.105)">
      <defs>
       <path id="DejaVuSans-32" d="M 2522 4238 
@@ -4547,16 +4538,7 @@ Q 3116 1113 3116 1747
 z
 " transform="scale(0.015625)"/>
      </defs>
-     <use xlink:href="#DejaVuSans-24"/>
-     <use xlink:href="#DejaVuSans-4a" transform="translate(68.40625 0)"/>
-     <use xlink:href="#DejaVuSans-48" transform="translate(131.890625 0)"/>
-     <use xlink:href="#DejaVuSans-51" transform="translate(193.421875 0)"/>
-     <use xlink:href="#DejaVuSans-56" transform="translate(256.796875 0)"/>
-     <use xlink:href="#DejaVuSans-4b" transform="translate(308.890625 0)"/>
-     <use xlink:href="#DejaVuSans-3" transform="translate(372.265625 0)"/>
-     <use xlink:href="#DejaVuSans-14" transform="translate(404.046875 0)"/>
-     <use xlink:href="#DejaVuSans-11" transform="translate(467.671875 0)"/>
-     <use xlink:href="#DejaVuSans-18" transform="translate(499.453125 0)"/>
+     <text transform="scale(1 -1)" font-family="DejaVu Sans, sans-serif" font-size="100" textLength="563" lengthAdjust="spacingAndGlyphs">Reference</text>
      <use xlink:href="#DejaVuSans-3" transform="translate(563.078125 0)"/>
      <use xlink:href="#DejaVuSans-79" transform="translate(594.859375 0)"/>
      <use xlink:href="#DejaVuSans-3" transform="translate(626.640625 0)"/>

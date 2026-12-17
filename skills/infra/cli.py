@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     parser = argparse.ArgumentParser(
         prog='python3 -m skills',
-        description='Agensh skills runtime. A skill config is a task\'s pack (tasks/<task>/skill_pack.py) or a file '
+        description='Connive skills runtime. A skill config is a task\'s pack (tasks/<task>/skill_pack.py) or a file '
                     'that builds on one: name it with --skill-config or SKILL_CONFIG, or in a run.json.')
     sub = parser.add_subparsers(dest='command', required=True)
 

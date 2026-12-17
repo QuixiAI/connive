@@ -45,13 +45,13 @@ own_git_writes() {
 }
 
 if [ "$DEEPSWE_MODE" = team ]; then
-    export GIT_ASKPASS=/opt/agensh/askpass.sh GIT_TERMINAL_PROMPT=0
+    export GIT_ASKPASS=/opt/connive/askpass.sh GIT_TERMINAL_PROMPT=0
 fi
 
 # The image's /app is checked against the locked base commit and prepared once. A container that
 # restarts keeps the worker's checkout: by then its HEAD is the team's work, not the base. A preparation
 # that stopped part-way is taken up again without the check, which its first steps have made untrue.
-prepared=/var/lib/agensh/deepswe-prepared
+prepared=/var/lib/connive/deepswe-prepared
 if [ ! -e "$prepared" ]; then
     g config --local core.hooksPath /dev/null
     base="$(g rev-parse "$DEEPSWE_BASE_COMMIT^{commit}")"
@@ -79,6 +79,6 @@ if [ ! -e "$prepared" ]; then
 fi
 
 if [ "$DEEPSWE_MODE" = team ]; then
-    exec /opt/agensh/entrypoint.sh
+    exec /opt/connive/entrypoint.sh
 fi
-exec /opt/agensh/entrypoint.sh standalone
+exec /opt/connive/entrypoint.sh standalone

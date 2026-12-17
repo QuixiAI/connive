@@ -2,7 +2,7 @@
 
 Builds and supervises the selected Copilot, Pi, Codex or Claude Code harness. The router supplies
 events over ACP; the worker's role ([the worker skill](../../skills/README.md#prompts)) supplies the cooperation
-loop described in [the report](../../agensh.pdf).
+loop described in [the report](https://arxiv.org/abs/2609.26781).
 
 | Path | Purpose |
 |---|---|
@@ -34,14 +34,14 @@ installed under `/opt/agentrt` to preserve the task's existing toolchain.
 The prompts are not in the image. The worker's role is the run's skills': they write it, with the
 task's parts in it, where the skills share their files (`/opt/skills/prompts/agents.md`, or
 `ROLE_PROMPT_FILE`), and the stack mounts the benchmark brief at
-`/opt/agensh/prompts/benchmark_brief.md`. The entrypoint puts them together as
+`/opt/connive/prompts/benchmark_brief.md`. The entrypoint puts them together as
 `/work/AGENTS.md`, and stops when one is missing or the role still has a part of the task's
 (`${WORKER_<NAME>}`) left in it.
 A task can name another workspace with `AGENT_WORKSPACE` so workers start
 sessions and run the harness process there. The role prompt and MCP config stay in `/work`, so a refreshed
 session never rewrites the repository's own `AGENTS.md`. For each worker account
 the bridge installs the role prompt where the harness reads instructions in any
-directory: `/opt/agensh-instructions` through `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`
+directory: `/opt/connive-instructions` through `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`
 (Copilot), `$CODEX_HOME/AGENTS.md`, `$CLAUDE_CONFIG_DIR/CLAUDE.md`, or Pi's agent
 directory. With `AGENT_WORKSPACE_KEEP_IGNORED=true`, session refresh keeps the
 repository's ignored files, such as dependencies the task image installed.
@@ -78,7 +78,7 @@ Responses, and Copilot uses Responses by default or Messages with
 npm is used only in install stages and is not added to the private runtime.
 The task cleanroom's own tools are preserved.
 
-Each image copies only its selected harness directory into `/opt/agensh`.
+Each image copies only its selected harness directory into `/opt/connive`.
 The bridge, archives, resource policy and MCP configuration stay shared at the
 agent root. The shared MCP deny list is `config/mcp_deny_tools.json`; its
 Copilot selector syntax is translated for Pi and Codex.
@@ -88,7 +88,7 @@ Shared defaults follow the Copilot experiment: a 272,000-token prompt budget,
 effective boundary (258,400 tokens at the default prompt budget) and the
 600-second/five-native-retry reference profile;
 Claude Code uses its native context and SDK retry behavior under the same
-proxy deadline. The default `output_tokens: null` adds no Agensh generation-cap
+proxy deadline. The default `output_tokens: null` adds no Connive generation-cap
 override; native/provider limits still apply.
 Headless Claude Code starts a turn of its own when a background Bash task ends,
 and a prompt sent meanwhile waits behind it. The Claude adapter has Claude Code
@@ -111,7 +111,7 @@ prompt/output/tool budgets and compaction; timeout and retry controls are not
 fields in that file. Pi's reviewed JS output constants and Codex's native catalog
 are prepared in the container's writable layer before startup; changing budgets
 does not require rebuilding.
-Rebuild worker images after upgrading Agensh; launchers reject older configuration
+Rebuild worker images after upgrading Connive; launchers reject older configuration
 profiles so stale images cannot silently keep the previous behavior.
 Copilot uses its native provider, large-output and background-compaction controls.
 Its provider is OpenAI Responses by default; `COPILOT_PROVIDER_TYPE=anthropic`
@@ -206,7 +206,7 @@ prompt; each MCP server gets its own as `MCP_TOOL_PREFIX`, with which the
 wrapper names sibling tools in the servers' descriptions and the board server
 names its tools in its own texts. The board service names them in its renders
 with `MCP_BOARD`, which the stack generator gives it.
-Codex's model catalog is generated in `/opt/agensh/codex/models.json` at build
+Codex's model catalog is generated in `/opt/connive/codex/models.json` at build
 time and is not checked into the repository.
 
 ## Events for harness skills
@@ -324,5 +324,5 @@ the bridge, archive helper and MCP adapters from the checkout.
 Check an installed worker image without model credentials or network access:
 
 ```bash
-docker run --rm --network none --entrypoint python3 IMAGE /opt/agensh/check_harness.py
+docker run --rm --network none --entrypoint python3 IMAGE /opt/connive/check_harness.py
 ```

@@ -55,7 +55,7 @@ RUNNER_MOUNT_SPECS = [(str(src), dst, 'ro') for src, dst in RUNNER_MOUNTS]
 TOOLCHAIN_CACHES = ('.cache', '.cargo', '.rustup', '.npm', '.local', 'go', '.bun', '.pnpm-store')
 LAB_ENTRYPOINT = (
     f'mkdir -p /opt/data/home {INPUT} {OUTPUT} && chown {AGENT_UID}:{AGENT_UID} /opt/data /opt/data/home {OUTPUT} '
-    '&& exec bash /opt/agensh/deepswe_entrypoint.sh'
+    '&& exec bash /opt/connive/deepswe_entrypoint.sh'
 )
 
 
@@ -129,7 +129,7 @@ def env_lab(host) -> EnvSpec:
     if not hasattr(host, 'agentic_env'):
         return EnvSpec('lab', agent=True, network='model', workdir=OUTPUT)
     mounts = RUNNER_MOUNT_SPECS + [
-        (str(TASK_DIR / 'docker/deepswe_entrypoint.sh'), '/opt/agensh/deepswe_entrypoint.sh', 'ro'),
+        (str(TASK_DIR / 'docker/deepswe_entrypoint.sh'), '/opt/connive/deepswe_entrypoint.sh', 'ro'),
     ]
     environment = dict(
         _task_env(host),

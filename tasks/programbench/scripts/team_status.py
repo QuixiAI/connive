@@ -99,7 +99,7 @@ def event_counts(services):
         return None, 'mysql not found'
     # The container has its root password in its own environment: none is put on a command line here.
     out, error = run([*DOCKER, 'exec', mysql, 'sh', '-c',
-                      'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -N -B -uroot -D agensh -e '
+                      'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -N -B -uroot -D connive -e '
                       '"SELECT agent, state, COUNT(*) FROM events GROUP BY agent, state"'])
     if out is None:
         return None, error
@@ -155,7 +155,7 @@ def collect(profile):
     org = values['ORG_NAME']
     workers = int(values.get('PBENCH_WORKERS_PER_TEAM') or 0)
     harness = values.get('AGENT_HARNESS', 'copilot')
-    project = f'agensh-{profile}'
+    project = f'connive-{profile}'
     # A relative data root is relative to core/docker, Compose's project directory.
     data_root = str(ROOT / 'core/docker' / (values.get('DATA_ROOT') or str(ROOT / '.claude-team-data')))
     services, container_error = containers(project)

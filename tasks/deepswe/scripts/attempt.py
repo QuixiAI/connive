@@ -1,4 +1,4 @@
-"""One Agensh team on one task: the stack, the clock, the skills, the submission and the teardown.
+"""One Connive team on one task: the stack, the clock, the skills, the submission and the teardown.
 
 TeamAttempt is what an attempt does whatever the task; DeepSWE's Attempt (runner.py) says what is the
 task's own: how its tasks are named, what its worker image needs, how the team repository is seeded and how
@@ -37,10 +37,10 @@ MODEL_ENVIRONMENT = ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL
                      "COPILOT_PROVIDER_WIRE_MODEL", "COPILOT_EFFORT_FLAG", "COPILOT_NO_REMOTE_FLAG_ENABLED",
                      "AGENT_DISABLE_WEB_SEARCH", "AGENT_EXPLICIT_MODEL", "JOBS")
 # Shared with every runner: the run's clock, for the bridges and the identity service.
-run_control = load_module("agensh_run_control", ROOT / "core/common/run_control.py")
+run_control = load_module("connive_run_control", ROOT / "core/common/run_control.py")
 # The wake-up ramp, as the run configuration has it (by default 30 seconds apart in the first hour, then 3).
-wake_schedule = load_module("agensh_wake_schedule", ROOT / "core/common/wake_schedule.py")
-compose_generator = load_module("agensh_compose", ROOT / "core/tools/gen_compose_prod.py")
+wake_schedule = load_module("connive_wake_schedule", ROOT / "core/common/wake_schedule.py")
+compose_generator = load_module("connive_compose", ROOT / "core/tools/gen_compose_prod.py")
 # Run in the board service's container, where the caller is the operator: each board writes its notes into the
 # stack's data (board-lifecycle/<board>.jsonl), as ProgramBench's runner has it do (dump_board_lifecycle).
 BOARD_LIFECYCLE = """import json, sys, urllib.request
@@ -102,8 +102,8 @@ def stop_on_signals(stop: threading.Event):
 @contextmanager
 def egress_network(commands: Commands, run_dir: Path, plan_sha256: str):
     """The one network through which a job's model proxies leave the host; worker networks stay private."""
-    name = "agensh-deepswe-egress-" + secrets.token_hex(8)
-    commands.docker_run("network", "create", "--label", "org.agensh.plan=" + plan_sha256, name,
+    name = "connive-deepswe-egress-" + secrets.token_hex(8)
+    commands.docker_run("network", "create", "--label", "org.connive.plan=" + plan_sha256, name,
                         stdout=subprocess.DEVNULL)
     try:
         yield name
@@ -302,7 +302,7 @@ class TeamAttempt:
         flags = self.images.get("copilot_flags", dict(effort="--reasoning-effort", no_remote=False))
         common = dict(PROFILE="data", DATA_ROOT=str(self.directory), ORG_NAME=self.ORG, REPOS="main",
                       AGENT_IMAGE=self.images["worker"]["id"], MODEL_ENV_FILE=config["model_env_file"],
-                      AGENSH_WORKERS=str(a["workers"]), AGENSH_PROMPT_DIR=str(self.prompts),
+                      CONNIVE_WORKERS=str(a["workers"]), CONNIVE_PROMPT_DIR=str(self.prompts),
                       ANTHROPIC_MODEL=config["model"], COPILOT_PROVIDER_TYPE=config["provider"],
                       COPILOT_PROVIDER_WIRE_MODEL=config["wire_model"],
                       COPILOT_EFFORT_FLAG=flags["effort"],
@@ -390,7 +390,7 @@ class TeamAttempt:
             egress_network=self.egress_network, network_subnets=self.network_subnets,
             scheduling="task-paired" if self.start_group else "by-condition",
             harness=dict(vars(self.settings)), copilot_flags=flags,
-            continuation="Agensh event-driven turns until the deadline; a retiring worker is replaced by a new "
+            continuation="Connive event-driven turns until the deadline; a retiring worker is replaced by a new "
                          "session, unless it was a replacement that retired within 10 minutes of its kickoff; "
                          "everything else around the workers' loop is the run's skills",
             # What the harness does around the team's loop (skills/README.md).
@@ -521,12 +521,12 @@ class TeamAttempt:
         come from an askpass helper, never from a URL, an argument or the operator's configuration."""
         helper = self.directory / "git-askpass.sh"
         helper.write_text("#!/bin/sh\ncase \"$1\" in\n"
-                          "*Username*) printf '%s\\n' \"$AGENSH_GIT_USER\" ;;\n"
-                          "*) printf '%s\\n' \"$AGENSH_GIT_PASSWORD\" ;;\nesac\n")
+                          "*Username*) printf '%s\\n' \"$CONNIVE_GIT_USER\" ;;\n"
+                          "*) printf '%s\\n' \"$CONNIVE_GIT_PASSWORD\" ;;\nesac\n")
         helper.chmod(0o700)
         try:
-            yield self.git_env | dict(GIT_ASKPASS=str(helper), AGENSH_GIT_USER="chairman",
-                                      AGENSH_GIT_PASSWORD=self.env["GITEA_ADMIN_PASSWORD"])
+            yield self.git_env | dict(GIT_ASKPASS=str(helper), CONNIVE_GIT_USER="chairman",
+                                      CONNIVE_GIT_PASSWORD=self.env["GITEA_ADMIN_PASSWORD"])
         finally:
             helper.unlink(missing_ok=True)
 
@@ -592,7 +592,7 @@ class TeamAttempt:
         self.wake_workers()
 
     def clock_variables(self) -> dict:
-        return dict(AGENSH_RUN_START_MS=str(self.started_ms))
+        return dict(CONNIVE_RUN_START_MS=str(self.started_ms))
 
     def start_clock(self):
         self.update(status="ready", ready_at=now())

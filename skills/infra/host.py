@@ -107,7 +107,7 @@ class RunConfig:
     names the task, its organization, board and channel; `cgroup_parent` is the stack's slice (core/)."""
 
     task: str = 'task'
-    project: str = 'agensh-test'
+    project: str = 'connive-test'
     data: Path = field(default_factory=lambda: Path('.'))
     directory: Path = field(default_factory=lambda: Path('.'))
     start_ms: int = 0
@@ -153,7 +153,7 @@ class RunConfig:
             raise SkillError('run configuration params must be an object')
         return cls(
             task=str(data.get('task', 'task')),
-            project=str(data.get('project', 'agensh')),
+            project=str(data.get('project', 'connive')),
             data=data_path,
             directory=directory,
             start_ms=int(data.get('start_ms', 0)),

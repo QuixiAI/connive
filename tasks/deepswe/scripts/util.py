@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[3]
 # Variables of the launching shell that must not reach a stack, a skill runtime or Harbor.
 SCRUBBED_PREFIXES = ("COMPOSE_", "COPILOT_", "ANTHROPIC_", "OPENAI_", "LLM_", "DELM_", "UPSTREAM_", "PBENCH_",
-                     "AGENSH_", "DEEPSWE_", "VIRTUAL_ENV")
+                     "CONNIVE_", "DEEPSWE_", "VIRTUAL_ENV")
 
 
 def now() -> str:
@@ -80,7 +80,7 @@ def compose_environment() -> dict:
     """What a Compose command gets from this process: only what the Docker CLI itself reads (the list
     is core/scripts/compose.py's). Compose prefers its environment to --env-file, so anything else a
     shell holds could silently replace an attempt's settings."""
-    names = load_module("agensh_compose_command", ROOT / "core/scripts/compose.py").DOCKER_ENVIRONMENT
+    names = load_module("connive_compose_command", ROOT / "core/scripts/compose.py").DOCKER_ENVIRONMENT
     return {name: os.environ[name] for name in names if name in os.environ}
 
 

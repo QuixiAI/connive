@@ -38,7 +38,7 @@ def normalize(data, suite_root=None, candidate=None):
         path = os.fsencode(os.fspath(candidate))
         if path and path in data:
             data = data.replace(path, b'<CANDIDATE>')
-    # Reference captures run with SUITE_ROOT=/opt/agensh-suite while workers run locally from
+    # Reference captures run with SUITE_ROOT=/opt/connive-suite while workers run locally from
     # a published path (e.g. /opt/skills/tester/release-N). Normalize SUITE_ROOT so
     # cases that echo fixture paths in stdout/stderr/files compare identically.
     if suite_root is not None:

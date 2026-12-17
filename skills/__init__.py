@@ -1,4 +1,4 @@
-"""Agensh skills: the task-agnostic infrastructure (skills/infra/: the configuration API, runtime and hosts)
+"""Connive skills: the task-agnostic infrastructure (skills/infra/: the configuration API, runtime and hosts)
 and the skills built on it (skills/library/, one per file with its own texts: the worker's role and
 kickoff, deadline reminders, publish nudge, watchdogs, independent testers, backlog sync, token budget,
 issue guard, progress digest, CI gate, peer review, adaptive team size) that a task's skill pack

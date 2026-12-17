@@ -208,9 +208,9 @@ def run_campaign(run_dir: Path, stagger_seconds: int = 300, evaluation_workers: 
     results = []
     # A campaign with its own subnet pool cannot collide with another's subnets, so it takes its own lock.
     pool = plan["config"].get("subnet_pool")
-    lock_name = ("agensh-deepswe-recovery-" + recovery['plan_sha256'] if recovery
-                 else "agensh-deepswe-inference-" + pool.replace("/", "_") if pool
-                 else "agensh-deepswe-inference")
+    lock_name = ("connive-deepswe-recovery-" + recovery['plan_sha256'] if recovery
+                 else "connive-deepswe-inference-" + pool.replace("/", "_") if pool
+                 else "connive-deepswe-inference")
     with stop_on_signals(stop), host_lock(lock_name, "Another DeepSWE inference job is running"):
         if recovery:
             recovery = validate_recovery(plan, recover_from, chain_length)

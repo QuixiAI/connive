@@ -8,7 +8,7 @@ case "$worker_mode" in
     *) echo '[entrypoint] usage: entrypoint.sh [team|standalone]' >&2; exit 2 ;;
 esac
 
-TMPL_DIR=/opt/agensh
+TMPL_DIR=/opt/connive
 CONFIG_DIR="$TMPL_DIR/config"
 # Root's own commands come from the system's directories. A task image's PATH may put first directories its
 # worker can write (DeepSWE gives /root/.local, /root/.cargo and the like to the worker; a repository's
@@ -30,7 +30,7 @@ config_args=()
 if [ "$worker_mode" = team ]; then
     : "${AGENT_NAME:?AGENT_NAME required}"
     : "${GITEA_HOST:=http://gitea:3000}"
-    : "${GITEA_TOKEN_FILE:=/run/agensh/agent.token}"
+    : "${GITEA_TOKEN_FILE:=/run/connive/agent.token}"
     [ -r "$GITEA_TOKEN_FILE" ] || {
         echo "[entrypoint] FATAL: GITEA_TOKEN_FILE=$GITEA_TOKEN_FILE not readable" >&2
         exit 1
@@ -41,7 +41,7 @@ if [ "$worker_mode" = team ]; then
     export ACP_CHILD_UID=10000 ACP_CHILD_GID=10000
     MATTERMOST_TOKEN=""
     if [ -n "${MATTERMOST_HOST:-}" ]; then
-        MATTERMOST_TOKEN_FILE="${MATTERMOST_TOKEN_FILE:-/run/agensh/tokens/agent-${AGENT_NAME}-mm.token}"
+        MATTERMOST_TOKEN_FILE="${MATTERMOST_TOKEN_FILE:-/run/connive/tokens/agent-${AGENT_NAME}-mm.token}"
         if [ -r "$MATTERMOST_TOKEN_FILE" ]; then
             MATTERMOST_TOKEN=$(cat "$MATTERMOST_TOKEN_FILE")
         else
@@ -72,7 +72,7 @@ if [ "$worker_mode" = team ]; then
     helper = store
 [user]
     name = ${AGENT_NAME}
-    email = ${AGENT_NAME}@agensh.local
+    email = ${AGENT_NAME}@connive.local
 [init]
     defaultBranch = main
 [safe]

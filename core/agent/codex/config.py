@@ -38,9 +38,9 @@ def configure(mcp_config=None, deny_tools=None):
         raise ValueError('Codex experiments require CODEX_PROVIDER_WIRE_API=responses')
     config = {
         'model': settings.model,
-        'model_provider': 'agensh', 'model_reasoning_effort': settings.reasoning_effort,
+        'model_provider': 'connive', 'model_reasoning_effort': settings.reasoning_effort,
         'model_context_window': settings.prompt_tokens, 'approval_policy': 'never',
-        'model_catalog_json': '/opt/agensh/codex/models.json',
+        'model_catalog_json': '/opt/connive/codex/models.json',
         # Retain native history management; the Codex proxy enforces the exact
         # byte ceiling. A token override would replace this catalog policy.
         'project_doc_max_bytes': 1048576,
@@ -53,8 +53,8 @@ def configure(mcp_config=None, deny_tools=None):
         'features': {'multi_agent': False, 'goals': False, 'apps': False, 'tool_suggest': False,
                      'api_key_model_discovery': False, 'enable_request_compression': False,
                      'daemon_auto_start': False},
-        'model_providers': {'agensh': {
-            'name': 'Agensh', 'base_url': base_url, 'wire_api': 'responses',
+        'model_providers': {'connive': {
+            'name': 'Connive', 'base_url': base_url, 'wire_api': 'responses',
             'env_key': 'CODEX_PROVIDER_API_KEY', 'requires_openai_auth': False,
             'supports_websockets': False,
             'request_max_retries': INFERENCE_MAX_RETRIES,

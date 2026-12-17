@@ -31,7 +31,7 @@ env_default() {
 HOURS="${HOURS:-$(env_default HOURS)}"
 HOURS="${HOURS:-$PBENCH_DEFAULT_HOURS}"
 PBENCH_REPO="${PBENCH_REPO:-$(env_default PBENCH_REPO)}"
-AGENSH_WAKE_SCHEDULE="${AGENSH_WAKE_SCHEDULE:-$(env_default AGENSH_WAKE_SCHEDULE)}"
+CONNIVE_WAKE_SCHEDULE="${CONNIVE_WAKE_SCHEDULE:-$(env_default CONNIVE_WAKE_SCHEDULE)}"
 PBENCH_BRINGUP_SETTLE_S="${PBENCH_BRINGUP_SETTLE_S:-$(env_default PBENCH_BRINGUP_SETTLE_S)}"
 PBENCH_STAGGERED_BRINGUP="${PBENCH_STAGGERED_BRINGUP:-$(env_default PBENCH_STAGGERED_BRINGUP)}"
 KICKOFF_WAIT_MS="${KICKOFF_WAIT_MS:-$(env_default KICKOFF_WAIT_MS)}"
@@ -47,7 +47,7 @@ run_budget_remaining() {
     [ "$remain" -lt "$floor" ] && remain="$floor"
     echo "$remain"
 }
-export AGENSH_RUN_START_MS="${AGENSH_RUN_START_MS:-$(python3 -c 'import time; print(int(time.time()*1000))')}"
+export CONNIVE_RUN_START_MS="${CONNIVE_RUN_START_MS:-$(python3 -c 'import time; print(int(time.time()*1000))')}"
 DOCKER_ORG="${PROGRAMBENCH_DOCKER_ORG:-programbench}"
 REPO="${PBENCH_REPO:-main}"
 PB_REPO="${PROGRAMBENCH_REPO:-$HOME/programbench}"
@@ -61,10 +61,10 @@ log() { echo "[pbench] $*" >&2; }
 die() { echo "[pbench] FATAL: $*" >&2; exit 1; }
 
 wake_schedule() {
-    # The wake ramp (core/common/wake_schedule.py): AGENSH_WAKE_SCHEDULE, seconds apart by minute of the ramp,
+    # The wake ramp (core/common/wake_schedule.py): CONNIVE_WAKE_SCHEDULE, seconds apart by minute of the ramp,
     # or by default 30 seconds apart in the first hour and 3 after it. $1 is the command (describe,
     # staggers WORKERS, ramp WORKERS).
-    python3 "$ROOT/core/common/wake_schedule.py" "$@" ${AGENSH_WAKE_SCHEDULE:+"$AGENSH_WAKE_SCHEDULE"}
+    python3 "$ROOT/core/common/wake_schedule.py" "$@" ${CONNIVE_WAKE_SCHEDULE:+"$CONNIVE_WAKE_SCHEDULE"}
 }
 
 source "$SCRIPTS/lib_pbench_images.sh"
@@ -140,9 +140,9 @@ stop_skills() {
 # The wake ramp, checked before anything is started; the settings it replaced are refused, not ignored.
 for retired in PBENCH_WAKE_STAGGER_S PBENCH_WAKE_FAST_STAGGER_S PBENCH_WAKE_RAMP_SUBJ_S; do
     [ -z "${!retired:-}$(env_default "$retired")" ] \
-        || die "$retired is no longer a setting: the wake ramp is AGENSH_WAKE_SCHEDULE (setup(wake_schedule=...)), such as 30:-60,3:61-"
+        || die "$retired is no longer a setting: the wake ramp is CONNIVE_WAKE_SCHEDULE (setup(wake_schedule=...)), such as 30:-60,3:61-"
 done
-WAKE_DESCRIBED="$(wake_schedule describe)" || die "AGENSH_WAKE_SCHEDULE='$AGENSH_WAKE_SCHEDULE' is not a wake schedule"
+WAKE_DESCRIBED="$(wake_schedule describe)" || die "CONNIVE_WAKE_SCHEDULE='$CONNIVE_WAKE_SCHEDULE' is not a wake schedule"
 
 img_base="$DOCKER_ORG/$(printf '%s' "$TASK" | sed 's/__/_1776_/')"
 CLEANROOM_TAG="$(pbench_cleanroom_tag "$ENV_FILE")" || die "reference image configuration mismatch"
@@ -203,7 +203,7 @@ team_git() {
     GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0=/dev/null \
     GIT_CONFIG_KEY_1=core.attributesFile GIT_CONFIG_VALUE_1=/dev/null \
     GIT_CONFIG_KEY_2=credential.helper GIT_CONFIG_VALUE_2='' \
-    AGENSH_GIT_USER="$GITEA_ADMIN_USER" AGENSH_GIT_PASSWORD="$GITEA_ADMIN_PASSWORD" "$@"
+    CONNIVE_GIT_USER="$GITEA_ADMIN_USER" CONNIVE_GIT_PASSWORD="$GITEA_ADMIN_PASSWORD" "$@"
 }
 
 export_submission() {
@@ -240,7 +240,7 @@ export_submission() {
 
 dump_board_lifecycle() {
     local bs
-    bs=$(sudo docker ps --filter "name=agensh-$PROFILE-board-service" \
+    bs=$(sudo docker ps --filter "name=connive-$PROFILE-board-service" \
          --format '{{.Names}}' 2>/dev/null | head -1)
     [ -z "$bs" ] && return 0
     log "dumping board lifecycle from $bs"
@@ -262,7 +262,7 @@ for b in boards:
 
 quiesce_agents() {
     # Stop routers/CI first, then let workers archive while Gitea/MySQL stay up.
-    local proj="agensh-$PROFILE"
+    local proj="connive-$PROFILE"
     local ids agents
     ids=$(sudo docker ps -q \
             --filter "label=com.docker.compose.project=$proj" \
@@ -292,7 +292,7 @@ save_service_logs() {
         [ -n "$container" ] && [ -n "$service" ] || continue
         sudo docker logs --timestamps "$container" >"$directory/$service.log" 2>&1 \
             || log "WARN: could not save $service logs for $PROFILE"
-    done < <(sudo docker ps -a --filter "label=com.docker.compose.project=agensh-$PROFILE" \
+    done < <(sudo docker ps -a --filter "label=com.docker.compose.project=connive-$PROFILE" \
         --format '{{.ID}} {{.Label "com.docker.compose.service"}}')
     date -u +%FT%TZ >"$directory/captured-at.txt"
     log "saved service stdout/stderr to $directory"
@@ -490,7 +490,7 @@ WAKE_STAGGERS=()
 load_wake_staggers() {
     # The seconds to wait after each of the $1 wakes but the last, as the schedule plans them.
     local planned
-    planned="$(wake_schedule staggers "$1")" || die "AGENSH_WAKE_SCHEDULE='$AGENSH_WAKE_SCHEDULE' is not a wake schedule"
+    planned="$(wake_schedule staggers "$1")" || die "CONNIVE_WAKE_SCHEDULE='$CONNIVE_WAKE_SCHEDULE' is not a wake schedule"
     read -r -a WAKE_STAGGERS <<< "$planned" || true
 }
 
@@ -528,7 +528,7 @@ kickoff_wait_ms() {
     local workers="$1" seconds="${PBENCH_BRINGUP_SETTLE_S:-20}" margin=300
     if [ "${PBENCH_STAGGERED_BRINGUP:-1}" != "1" ]; then
         # Every router starts at once, and the last worker's message comes a whole ramp later.
-        seconds="$(wake_schedule ramp "$workers")" || die "AGENSH_WAKE_SCHEDULE='$AGENSH_WAKE_SCHEDULE' is not a wake schedule"
+        seconds="$(wake_schedule ramp "$workers")" || die "CONNIVE_WAKE_SCHEDULE='$CONNIVE_WAKE_SCHEDULE' is not a wake schedule"
         margin=$(( margin + 2 * workers ))
     fi
     echo $(( (seconds + margin) * 1000 ))
@@ -655,12 +655,12 @@ push_seed_and_drive() {
     # Charge activation time to the shared wall-clock budget, starting before ramp-up.
     PBENCH_RUN_T0=$(date +%s)
     export PBENCH_RUN_T0
-    export AGENSH_RUN_START_MS="$((PBENCH_RUN_T0 * 1000))"
+    export CONNIVE_RUN_START_MS="$((PBENCH_RUN_T0 * 1000))"
     RUN_DEADLINE=$(( PBENCH_RUN_T0 + $(run_budget_seconds) ))
     # The run's clock, for the bridges and the identity service, and the run's harness skills: everything
     # the harness does around the workers' loop (skills/README.md). The profile names them (PBENCH_SKILLS).
     RUN_CONFIG="$(python3 "$SCRIPTS/pbench_skills.py" --profile "$PROFILE" \
-        --start-ms "$AGENSH_RUN_START_MS" --seconds "$(run_budget_seconds)" --reference "$BIN_PATH" \
+        --start-ms "$CONNIVE_RUN_START_MS" --seconds "$(run_budget_seconds)" --reference "$BIN_PATH" \
         --mm-team-id "$MM_TEAM_ID" --task-channel-id "$TASK_CHANNEL_ID" --repo "$REPO")" \
         || die "could not configure the run's clock and skills"
     # What a worker's session begins with, before the task issue is opened or a worker starts: the
@@ -727,7 +727,7 @@ agent_image() {
 
 clear_stale_containers() {
     local stale
-    stale="$(sudo docker ps -aq --filter "label=com.docker.compose.project=agensh-$PROFILE" 2>/dev/null || true)"
+    stale="$(sudo docker ps -aq --filter "label=com.docker.compose.project=connive-$PROFILE" 2>/dev/null || true)"
     [ -n "$stale" ] || return 0
     log "clearing $(echo "$stale" | wc -l) stale container record(s) for $PROFILE"
     echo "$stale" | xargs -r sudo docker rm -f >/dev/null 2>&1 || true
@@ -741,7 +741,7 @@ main() {
     # rather than once the stack is up.
     python3 "$SCRIPTS/pbench_skills.py" --profile "$PROFILE" --check >/dev/null \
         || die "the skill config of .env.$PROFILE cannot run (pbench_skills.py --profile $PROFILE --check says why)"
-    [ "${AGENSH_EVALUATE_WITH_SERVICES:-$(env_default AGENSH_EVALUATE_WITH_SERVICES)}" != 1 ] \
+    [ "${CONNIVE_EVALUATE_WITH_SERVICES:-$(env_default CONNIVE_EVALUATE_WITH_SERVICES)}" != 1 ] \
         || die "ProgramBench evaluates a submission after its stack is down: setup(evaluate_with_services=True) is not for it"
     seed_repo
     local agent_img

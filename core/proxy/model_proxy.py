@@ -74,7 +74,7 @@ MAX_MODEL_TOKENS = int(os.environ.get('UPSTREAM_MAX_MODEL_TOKENS', '0') or 0)
 # unchanged apart from the credential: no harness rewriting of request or response.
 # They are still metered (as `project` unless they carry a worker label) and budgeted.
 RAW_PREFIX = '/raw'
-# Only a stack with the model route (AGENSH_MODEL_ROUTE) has the /raw routes.
+# Only a stack with the model route (CONNIVE_MODEL_ROUTE) has the /raw routes.
 RAW_ROUTES = os.environ.get('UPSTREAM_RAW_ROUTES', '').strip().lower() in ('1', 'true', 'yes')
 # The final evaluation's own route: also unmodified. While the driver has opened it, its
 # requests are labelled final-evaluation and are outside the token budget (workers are stopped

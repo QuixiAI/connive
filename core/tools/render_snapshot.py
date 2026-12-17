@@ -315,7 +315,7 @@ class Snapshot:
     def compose(self, harness, workers, directory, env_file, values):
         generator = self._resolve('core/tools/gen_compose_prod.py', 'tools/gen_compose_prod.py')
         docker_dir = self._resolve('core/docker', 'docker')
-        project = ['--project-name', f'agensh-{PROFILE}', '--env-file', str(env_file)]
+        project = ['--project-name', f'connive-{PROFILE}', '--env-file', str(env_file)]
         if self.legacy:
             # The profile's version is exported so the generator never resolves `latest` from npm.
             env = clean_env(directory, PBENCH_WORKERS_PER_TEAM=values['PBENCH_WORKERS_PER_TEAM'],

@@ -19,7 +19,7 @@ HEAD = ('Every failing case is listed below. No one has reviewed these cases: ea
 
 
 def runner():
-    spec = importlib.util.spec_from_file_location('agensh_run_cases', Path(__file__).with_name('run_cases.py'))
+    spec = importlib.util.spec_from_file_location('connive_run_cases', Path(__file__).with_name('run_cases.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

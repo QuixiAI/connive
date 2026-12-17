@@ -6,7 +6,7 @@ import sys
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Agensh team runs on DeepSWE-Hard (one worker is a team of one).")
+    parser = argparse.ArgumentParser(description="Connive team runs on DeepSWE-Hard (one worker is a team of one).")
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("download", "plan"):
         command = commands.add_parser(name, help="Resolve pinned task files" if name == "download" else "Freeze inputs and render prompts; no model calls")

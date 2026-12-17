@@ -191,7 +191,7 @@ def export_from_gitea(url: str, task: str, out_dir: Path, ref: str = "HEAD") -> 
 
 def seed_from_image(image: str, into_dir: Path, bin_out: Path | None = None) -> Path:
     into_dir.mkdir(parents=True, exist_ok=True)
-    container_name = f"agensh-pbench-seed-{uuid.uuid4().hex}"
+    container_name = f"connive-pbench-seed-{uuid.uuid4().hex}"
     cid = subprocess.run(
         [*DOCKER, "create", "--name", container_name, image], capture_output=True, text=True, check=True
     ).stdout.strip()

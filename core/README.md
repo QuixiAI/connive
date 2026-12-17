@@ -1,6 +1,6 @@
 # Core Infrastructure
 
-`core/` contains what every Agensh team runs on, whatever the benchmark: worker
+`core/` contains what every Connive team runs on, whatever the benchmark: worker
 containers and single-agent harness adapters, the shared context board, the
 per-worker event router, the identity service, the model proxy, the Compose
 project directory, and the stack and prompt generators. It holds no benchmark's

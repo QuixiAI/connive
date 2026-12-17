@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1316 334" width="1316" height="334" role="img">
-<!-- Organization skills (skills/README.md), after the Agensh 1.5 project page's figure: on a white background,
+<!-- Organization skills (skills/README.md), adapted from the upstream diagram on a white background,
      without the agents' own plugins, and with more room between the agents and the infrastructure. -->
 <defs>
 <style>
@@ -101,7 +101,7 @@ text { font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Ar
 <path class="dash" d="M1112 112V184" marker-start="url(#head)" marker-end="url(#head)"/>
 <path class="dash" d="M1230 112V184" marker-start="url(#head)" marker-end="url(#head)"/>
 
-<!-- Agensh core infrastructure -->
+<!-- Connive core infrastructure -->
 <rect x="940" y="191" width="108" height="86" rx="11" fill="#e4f4e9" stroke="#2f7a4f" stroke-width="1.8"/>
 <use href="#i-folder" xlink:href="#i-folder" x="978" y="198" width="32" height="32"/>
 <text class="label" x="994" y="248" text-anchor="middle">Shared</text>
@@ -115,5 +115,5 @@ text { font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Ar
 <text class="label" x="1230" y="248" text-anchor="middle">Shared</text>
 <text class="label" x="1230" y="267" text-anchor="middle">context</text>
 <path class="wire" d="M994 277V302H1230V277M1112 277V302"/>
-<text class="label" x="1112" y="324" text-anchor="middle">Agensh core infrastructure</text>
+<text class="label" x="1112" y="324" text-anchor="middle">Connive core infrastructure</text>
 </svg>
