@@ -66,6 +66,12 @@ at the root to reproduce a local patch with a scripted optimization, or
 `python -m unittest discover -s tests -v` for the integration suite. These
 commands run offline without the benchmark stacks or a model.
 
+For Gitea integration, follow the [two-worker simulation](docs/simulated-team.md).
+With Docker running locally, use `bash examples/query-engine/pull-images.sh`
+once, then `bash examples/query-engine/demo.sh --team` for the demonstration or
+`python -m unittest tests.docker_integration -v` for the Docker suite. The
+simulator does not need a provider account or benchmark data.
+
 The benchmark system is organized into three levels, one top-level directory each.
 
 | Directory | Role |

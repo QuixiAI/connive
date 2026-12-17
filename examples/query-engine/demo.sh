@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Run only the trusted fixture. No existing checkout is a destination for Git writes.
 set -euo pipefail
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --team ) ]]; then
+    echo 'Usage: bash examples/query-engine/demo.sh [--team]' >&2
+    exit 2
+fi
 fixture="$(cd "$(dirname "$0")" && pwd -P)"
 demo="$(mktemp -d "${TMPDIR:-/tmp}/connive-query.XXXXXXXX")"
 source_repo="$demo/source"
@@ -21,10 +25,14 @@ fixture_git -C "$source_repo" add examples
 fixture_git -C "$source_repo" commit -qm "Query engine baseline"
 
 connive plan "$config"
-connive prepare "$config" --run-dir "$run"
-python3 -I "$fixture/optimize.py" "$run/_seed"
-fixture_git -C "$run/_seed" commit -qm "Index totals by key" -- examples/query-engine/engine.py
-connive export "$run"
+if [[ ${1:-} == --team ]]; then
+    connive run "$config" --simulate "$fixture/simulation.json" --run-dir "$run"
+else
+    connive prepare "$config" --run-dir "$run"
+    python3 -I "$fixture/optimize.py" "$run/_seed"
+    fixture_git -C "$run/_seed" commit -qm "Index totals by key" -- examples/query-engine/engine.py
+    connive export "$run"
+fi
 
 # Check the result from outside the team repository, with the same fixed workload.
 python3 -I "$fixture/check.py" "$run/replay"

@@ -19,14 +19,17 @@ ROOT = RUNTIME if RUNTIME.is_dir() else HERE.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "core/agent")]
 from harness_config import VERIFIED_VERSIONS, load_config, mcp_tool_prefixes
 
+from core.common import wake_schedule
 from core.tools import gen_compose_prod as compose
 from skills import SkillConfig, load_config_file
+from skills.library.ci_gate import HEALTH_CHECK, MAIN_CHECK, PR_CHECK, check_state
+from skills.library.peer_review import REVIEW_CHECK
 from tasks.deepswe.scripts.util import write_binary_patch
 
 PACK = ROOT / "tasks/software_project_example/skill_pack.py"
 
 
-def prepare(project: dict, base_sha: str, run_id: str) -> dict:
+def prepare(project: dict, base_sha: str, run_id: str, simulation: bool = False) -> dict:
     team, limits, checks = project["team"], project["limits"], project["verification"]
     harness = team["harness"]
     # Never hit a registry to resolve "latest". The bundled defaults are planning
@@ -60,6 +63,8 @@ def prepare(project: dict, base_sha: str, run_id: str) -> dict:
         acceptance_final=main,
         ci_gate_enabled=True,
     )
+    if simulation:
+        params["review_paths"] = ["**"]
     cfg = load_config_file(PACK, params=params, validate=False)
     cfg.setup(
         **shared,
@@ -100,6 +105,10 @@ def prepare(project: dict, base_sha: str, run_id: str) -> dict:
         "hooks": [h.name for h in cfg.active_hooks()],
         "environment": env,
         "model": asdict(settings),
+        "checks": {"main": MAIN_CHECK, "pr": PR_CHECK, "health": HEALTH_CHECK, "review": REVIEW_CHECK},
+        "staggers": wake_schedule.staggers(
+            wake_schedule.parse(env["CONNIVE_WAKE_SCHEDULE"]), team["workers"]
+        ),
     }
 
 
@@ -164,6 +173,57 @@ def export() -> dict:
     return {k: delivery[k] for k in ("mode", "base_sha", "team_head", "head", "run_id")}
 
 
+class GateSnapshot:
+    """Run the two merge hooks against one consistent set of Gitea responses.
+
+    The controller obtains the responses and posts the decisions. This process
+    has neither a service credential nor access to a Docker client session.
+    """
+
+    def __init__(self, cfg: SkillConfig, snapshot: dict):
+        self.params = cfg.params
+        self.now = snapshot["elapsed"]
+        self.state: dict = {}
+        self.responses = snapshot["responses"]
+        self.result: dict = {"statuses": {}}
+
+    def open_pulls(self) -> list:
+        return [self.responses["pull"]]
+
+    def gitea_list(self, path: str, **kwargs) -> list:
+        return self.responses[path]
+
+    def gitea(self, method: str, path: str) -> tuple[int, dict]:
+        if method != "GET":
+            raise ValueError("read-only snapshot")
+        return 200, self.responses[path]
+
+    def save_state(self) -> None:
+        self.result["main_health"] = self.state["ci_gate"]
+
+    def commit_statuses(self, context: str, wanted: dict) -> None:
+        self.result["statuses"][context] = wanted[self.responses["pull"]["head"]["sha"]][0]
+
+
+def gates(request: dict) -> dict:
+    cfg = load_config_file(PACK, params=request["params"])
+    snapshot = GateSnapshot(cfg, request)
+    head = snapshot.responses["/branches/main"]["commit"]["id"]
+    statuses = snapshot.responses[f"/commits/{head}/status"]["statuses"]
+    if check_state(statuses, MAIN_CHECK) != "success":
+        raise ValueError("Missing passing main suite")
+    for hook in cfg.active_hooks():
+        if hook.name in ("ci_gate", "peer_review"):
+            hook.fn(snapshot)
+    return snapshot.result
+
+
 if __name__ == "__main__":
     request = json.load(sys.stdin)
-    print(json.dumps(export() if request == {"operation": "export"} else prepare(**request)))
+    if request == {"operation": "export"}:
+        result = export()
+    elif request.get("operation") == "gates":
+        result = gates(request)
+    else:
+        result = prepare(**request)
+    print(json.dumps(result))

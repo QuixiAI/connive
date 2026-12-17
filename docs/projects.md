@@ -2,9 +2,10 @@
 
 The CLI uses the bundled software project pack on a local Git commit. It can
 validate the plan, render the worker instructions, CI workflow and Compose
-template, prepare a private checkout and export a replayed patch. It never
-launches Docker, calls a model, executes the project's verification commands
-or publishes a branch.
+template, prepare a private checkout and export a replayed patch. The commands
+in this guide never launch Docker, call a model, execute the project's
+verification commands or publish a branch. To run checks and a real internal
+PR with two scripted workers, see [simulated teams](simulated-team.md).
 
 ## Install and plan
 
@@ -161,7 +162,7 @@ To pin another invocation to the same commit, put `base_sha` in `revision`.
 Exit status is 0 on success, 2 for input or initialization errors, 1 for
 preflight or filesystem failures and 130 on interruption.
 
-The requested time, token and dollar limits are **unenforced**. Credentials and
+During planning the requested time, token and dollar limits are **unenforced**. Credentials and
 provider routes are unnecessary. Worker prompts contain placeholders for live
 service IDs. Compose is a template that requires a dedicated CI daemon and
 other runtime settings. The CLI rejects known host socket paths. A live runner

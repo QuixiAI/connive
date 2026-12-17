@@ -34,6 +34,17 @@ class Preparation:
             or not valid_hex(manifest.get("prepare_sha256"), 64)
         ):
             raise ConniveError("run", "Invalid or unsupported project manifest")
+        if "simulation" in manifest:
+            if not run.team_sha256 or not run.team_head:
+                raise ConniveError("run", "Missing verified team integration")
+            team = read_record(run.path / "team.json", run.team_sha256)
+            if (
+                team.get("run_id") != run.run_id
+                or team.get("team_head") != run.team_head
+                or team.get("status") != "integrated"
+                or team.get("cleanup") != "verified"
+            ):
+                raise ConniveError("run", "Team evidence does not match the frozen integration")
         meta = read_record(run.path / "prepare.json", manifest["prepare_sha256"])
         if (
             meta.get("run_id") != run.run_id
@@ -201,13 +212,21 @@ def verify_delivery(run: Run, prepared: Preparation, team_tree: str, scratch: Pa
         "patch_sha256": digest(patch),
         "patch_bytes": patch.stat().st_size,
         "reproduction": "debrief.md",
+        **({"team_sha256": run.team_sha256} if run.team_sha256 else {}),
     }
 
 
 def debrief(result: dict) -> str:
+    team = ""
+    if "team_sha256" in result:
+        team = (
+            "Two scripted workers used a private Gitea repository. See `team.json` for "
+            "the proposal, review and CI results and `events.jsonl` for the timeline. "
+            "The stack was removed before export.\n\n"
+        )
     return f"""# Local patch replay
 
-The team commit is `{result["team_head"]}`. Removing the internal CI workflow
+{team}The team commit is `{result["team_head"]}`. Removing the internal CI workflow
 produced `{result["delivered_head"]}`. Replaying {result["patch_bytes"]} bytes
 changed {len(result["changed_files"])} paths and reproduced the delivered tree.
 See `delivery.json` for the file list and object IDs. No correctness tests,

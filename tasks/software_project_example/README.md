@@ -3,6 +3,9 @@
 The [offline project CLI](../../docs/projects.md) uses this pack with a pinned
 local source, scheduled sync disabled and `delivery_enabled=False`. The defaults
 below describe using the pack directly.
+The [scripted team runner](../../docs/simulated-team.md) uses this pack's
+prepare and export hooks and invokes `ci_gate` and `peer_review` on snapshots
+from a private Gitea instance. It requires peer review for every path.
 
 [`skill_pack.py`](skill_pack.py) is an example of a pack for a team that works
 on a real repository rather than a benchmark task: it imports the repository's
@@ -50,8 +53,9 @@ holds the proxy's `/raw-final` route open for them, through the gate file in
 the profile's data directory, so their model calls stay out of the team's
 token budget.
 
-The CLI exercises local preparation and delivery. A live project runner will
-also need to handle the following steps.
+The scripted runner uses an offline CI service with Gitea Actions disabled.
+A full project runner with native model harnesses and Actions will need to
+handle the following steps.
 
 - Render the stack with `<task_out>/compose.env` and the CI gate, and give the
   Actions runner a Docker daemon of its own (`ACT_RUNNER_DOCKER_SOCKET`, see

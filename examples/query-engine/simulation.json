@@ -1,0 +1,6 @@
+{
+  "file": "examples/query-engine/engine.py",
+  "find": "    return [sum(value for key, value in rows if key == wanted) for wanted in keys]\n",
+  "replace": "    index = {}\n    for key, value in rows:\n        index[key] = index.get(key, 0) + value\n    return [index.get(key, 0) for key in keys]\n",
+  "review": "approve"
+}

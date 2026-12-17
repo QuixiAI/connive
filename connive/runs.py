@@ -81,27 +81,37 @@ class Run:
     run_id: str
     manifest_sha256: str | None = None
     team_head: str | None = None
+    team_sha256: str | None = None
 
     @classmethod
-    def resume(cls, path: Path) -> "Run":
+    def resume(cls, path: Path, *, start_team: bool = False) -> "Run":
         state = read_record(path / "state.json")
         if state.get("status") in ("delivered", "no_changes"):
             raise ConniveError("run", "This run is already exported. Choose a new run for new changes")
-        if state.get("stage") == "preparing" or state.get("status") not in (
-            "prepared",
-            "exporting",
-            "frozen",
-            "interrupted",
-            "failed",
-        ):
-            raise ConniveError("run", "The run was not prepared successfully")
+        allowed = (
+            ("team_ready",)
+            if start_team
+            else (
+                "prepared",
+                "integrated",
+                "exporting",
+                "frozen",
+                "interrupted",
+                "failed",
+            )
+        )
+        if state.get("stage") in ("preparing", "running") or state.get("status") not in allowed:
+            raise ConniveError("run", "The run has no completed preparation or successful team integration")
         run_id, checksum = state.get("run_id"), state.get("manifest_sha256")
         if not valid_hex(run_id, 32) or not valid_hex(checksum, 64):
             raise ConniveError("run", "Missing completed preparation. Prepare a new run")
         team_head = state.get("team_head")
         if team_head is not None and not valid_hex(team_head, 40, 64):
             raise ConniveError("run", "Invalid frozen commit in state.json")
-        return cls(path, run_id, checksum, team_head)
+        team_digest = state.get("team_sha256")
+        if team_digest is not None and not valid_hex(team_digest, 64):
+            raise ConniveError("run", "Invalid team record digest in state.json")
+        return cls(path, run_id, checksum, team_head, team_digest)
 
     def record(self, status: str, **details: object) -> None:
         event = {
@@ -114,6 +124,8 @@ class Run:
             event["manifest_sha256"] = self.manifest_sha256
         if self.team_head:
             event["team_head"] = self.team_head
+        if self.team_sha256:
+            event["team_sha256"] = self.team_sha256
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
         fd = os.open(self.path / "events.jsonl", flags, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as history:
@@ -160,11 +172,11 @@ def create_run_directory(project: Project, requested: Path) -> Path:
     return root
 
 
-def prepare(project: Project, requested: Path) -> dict:
+def prepare(project: Project, requested: Path, *, simulation: dict | None = None) -> dict:
     root = create_run_directory(project, requested)
     run = Run(root, uuid4().hex)
     with locked(root), run.operation("preparing"):
-        plan = build_plan(project, root, run.run_id)
+        plan = build_plan(project, root, run.run_id, simulation=simulation is not None)
         seed = root / "_seed"
         git(seed, "remote", "remove", "origin")
         seed_sha = commit(seed, "HEAD")
@@ -178,9 +190,11 @@ def prepare(project: Project, requested: Path) -> dict:
             "seed_tree": tree_id(seed, seed_sha),
             "prepare_sha256": digest(root / "prepare.json"),
         }
+        if simulation is not None:
+            manifest["simulation"] = simulation
         write_record(root / "manifest.json", manifest)
         run.manifest_sha256 = digest(root / "manifest.json")
-        run.record("prepared", base_sha=base, seed_sha=seed_sha)
+        run.record("team_ready" if simulation is not None else "prepared", base_sha=base, seed_sha=seed_sha)
     return {
         "status": "prepared",
         "run_id": run.run_id,

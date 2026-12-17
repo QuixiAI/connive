@@ -200,11 +200,13 @@ def _verify_render(work: Path, project: Project, source: Source, result: dict) -
         "skill_params": params,
         "hooks": result["hooks"],
         "model_settings": result["model"],
+        "check_contexts": result["checks"],
+        "wake_staggers_seconds": result["staggers"],
         "sha256": digests,
     }
 
 
-def build_plan(project: Project, work: Path, run_id: str) -> Plan:
+def build_plan(project: Project, work: Path, run_id: str, *, simulation: bool = False) -> Plan:
     """Populate a new, private directory. The caller owns its lifetime."""
     socket = os.environ.get("ACT_RUNNER_DOCKER_SOCKET")
     if socket:
@@ -221,7 +223,10 @@ def build_plan(project: Project, work: Path, run_id: str) -> Plan:
     repo = Path(project.repository)
     source = inspect_source(repo, project.revision)
     stage_base(repo, source, work)
-    result = invoke_pack(work, {"project": asdict(project), "base_sha": source.base_sha, "run_id": run_id})
+    result = invoke_pack(
+        work,
+        {"project": asdict(project), "base_sha": source.base_sha, "run_id": run_id, "simulation": simulation},
+    )
     team = project.team
     team = replace(
         team,

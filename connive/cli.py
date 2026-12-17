@@ -11,6 +11,7 @@ from .config import DEFAULT_CONFIG, load_project
 from .delivery import export_run
 from .errors import ConniveError
 from .preflight import Plan, plan_project
+from .runner import simulate
 from .runs import prepare
 
 
@@ -24,12 +25,23 @@ def parser() -> argparse.ArgumentParser:
     init.add_argument("path", nargs="?", type=Path, default=Path("connive.yaml"))
     plan = sub.add_parser("plan", help="Validate and render a project without launching workers")
     prep = sub.add_parser("prepare", help="Create an isolated local team checkout and run records")
-    for command in (plan, prep):
+    run = sub.add_parser(
+        "run", help="Exercise two local workers, real Gitea and offline CI with a scripted model"
+    )
+    run.add_argument(
+        "--simulate",
+        type=Path,
+        required=True,
+        metavar="SCENARIO.json",
+        help="Replace the planned model and harness with a local scripted edit and review",
+    )
+    for command in (plan, prep, run):
         command.add_argument("config", nargs="?", type=Path, default=Path("connive.yaml"))
-    prep.add_argument("--run-dir", type=Path, required=True, help="New directory outside the source")
+    for command in (prep, run):
+        command.add_argument("--run-dir", type=Path, required=True, help="New directory outside the source")
     export = sub.add_parser("export", help="Freeze committed main, export a local patch and verify replay")
     export.add_argument("run_dir", type=Path)
-    for command in (plan, prep, export):
+    for command in (plan, prep, run, export):
         command.add_argument(
             "--json", action="store_true", help="Write one JSON document, including on failure"
         )
@@ -69,7 +81,27 @@ def show_plan(plan: Plan) -> None:
     print("\nPlanning only. No inference. Runtime limits are not enforced.")
 
 
+def show_progress(phase: str) -> None:
+    message = {
+        "services_starting": "Starting a private Gitea repository",
+        "seeded": "Checking the pinned base and prepared repository",
+        "clock_started": "Starting the scripted team",
+        "pull_opened": "Worker 1 opened the proposal. Waiting for peer review",
+        "merged": "Worker 2 merged the approved proposal. Checking the integrated commit",
+        "main_frozen": "Recorded the integration. Removing the temporary services",
+    }.get(phase)
+    if message:
+        print(message, file=sys.stderr, flush=True)
+
+
 def show_result(result: dict) -> None:
+    if "team" in result:
+        pr = result["team"]["pull_request"]
+        print(f"Scripted team · {result['run_dir']}")
+        print(
+            f"Internal PR #{pr['number']} opened by {pr['author']}, reviewed and merged by {pr['merged_by']}"
+        )
+        print("All checks passed. Services removed. No inference.")
     if result["status"] == "prepared":
         print(f"Prepared {result['run_dir']}\nBase commit  {result['base_sha']}")
         print(f"Team checkout  {result['team_dir']}\nCommit changes on its main branch before export.")
@@ -98,11 +130,17 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 show_plan(plan)
         else:
-            result = (
-                prepare(load_project(args.config), args.run_dir)
-                if args.command == "prepare"
-                else export_run(args.run_dir)
-            )
+            if args.command == "prepare":
+                result = prepare(load_project(args.config), args.run_dir)
+            elif args.command == "run":
+                result = simulate(
+                    load_project(args.config),
+                    args.simulate,
+                    args.run_dir,
+                    progress=None if args.json else show_progress,
+                )
+            else:
+                result = export_run(args.run_dir)
             if args.json:
                 print(json.dumps(result, indent=2))
             else:

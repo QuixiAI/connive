@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "connive"
 dynamic = ["version"]
-description = "Offline planning and reproducible local patch delivery for teams of coding agents"
+description = "Plan engineering jobs, exercise a local team and replay Git patches"
 readme = "README.md"
 requires-python = ">=3.11.4"
 license = "MIT"
@@ -22,7 +22,7 @@ path = "connive/__init__.py"
 # packages named "core", "skills" or "tasks" into the operator's environment.
 [tool.hatch.build]
 include = [
-    "/connive/*.py",
+    "/connive/**/*.py",
     "/skills/**/*.py",
     "/tasks/__init__.py",
     "/tasks/deepswe/scripts/__init__.py",
