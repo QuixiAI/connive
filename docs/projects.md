@@ -91,6 +91,12 @@ the operator. Keep it in place while the run is active. Only change files in
 | `_deliver/`, `replay/` | Workflow-free delivery and fresh checkout with the verified patch staged |
 | `delivery.json`, `result.patch`, `debrief.md` | Base, integrated and delivered commits and trees, replay tree, changed paths, SHA-256, patch bytes and standalone reproduction instructions |
 
+Only [scripted team runs](supervision.md) add `scenario.json` and a
+`usage.jsonl` journal. They also record the team and actual Compose profile
+as those stages begin. Leave the entire team run, including `_seed`, under
+controller ownership. The manual preparation and export workflow has no
+worker requests or model charges to record.
+
 For a portable handoff, take `result.patch` and the recorded `base_sha` to
 another clean checkout of that commit. Verify the digest, use
 `git apply --index --binary --whitespace=nowarn /path/to/result.patch` for a
@@ -129,7 +135,7 @@ keys, YAML aliases and invalid types fail validation.
 | `team.harness`, `team.workers`, `team.coordination` | `codex` (default), `claude`, `copilot` or `pi`. From 1 to 512 workers, default 2. Only `peer` coordination |
 | `team.harness_version`, `team.model`, `team.reasoning_effort` | Optional exact release, model identifier and effort. Defaults use bundled settings and `high` effort. The JSON plan records the resolved values |
 | `limits.duration` | Positive duration with `s`, `m` or `h` units resolving to whole seconds. Defaults to `1h` |
-| `limits.max_model_tokens`, `limits.budget_usd` | Positive integer token count and positive dollar amount. Defaults to 1,000,000 and USD 15 |
+| `limits.max_model_tokens`, `limits.budget_usd` | Positive integer token count and positive dollar amount. Use a decimal that survives YAML conversion exactly, with up to 12 fractional places. Defaults to 1,000,000 and USD 15 |
 | `verification.tests` | Required command or nonempty list of commands, relative to the Git root |
 | `verification.benchmark`, `verification.metric`, `verification.target_ratio` | Supply all three or omit them. Command, metric name and positive multiplier relative to baseline. Higher is better |
 | `network` | `offline` by default. `allowlist` renders the inherited restricted proxy with no extra domains. Open egress is rejected |

@@ -94,6 +94,7 @@ def check_delivery(run: Run, state: dict) -> dict:
         or delivery.get("base_tree") != prepared.base_tree
         or delivery.get("team_head") != run.team_head
         or delivery.get("team_sha256") != run.team_sha256
+        or delivery.get("usage_sha256") != run.supervision.get("usage_sha256")
         or delivery.get("delivered_head") != head
         or not valid_hex(tree, len(head))
         or tree != delivery.get("replay_tree")

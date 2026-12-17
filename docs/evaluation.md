@@ -145,8 +145,10 @@ directory. Keep that directory private and trusted.
 phase, including container startup. It defaults to 300 and accepts 1 through
 3600. It is independent of the team's clock. Cleanup runs on failure, timeout
 and handled interruption. After an interrupted assessment, retry `evaluate`
-on the completed export. If no export exists, inspect `state.json` and
-`events.jsonl` before starting a new run.
+on the completed export with the original settings. For a supervised team,
+the evaluator checks the engine and resource ownership before removing any
+abandoned evaluation container. During a pre-team baseline, follow the
+[team recovery procedure](supervision.md) and use `resume` instead.
 
 Use `network: offline`. The Git tree must fit within 128 MiB and be reproducible
 by `git archive`. Submodules and network-dependent setup are unsupported.

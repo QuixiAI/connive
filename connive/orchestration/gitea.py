@@ -24,16 +24,24 @@ read -r auth
 cat > /tmp/seed.bundle
 git clone -q --bare /tmp/seed.bundle /tmp/seed.git
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$auth" \\
-  GIT_TERMINAL_PROMPT=0 git -C /tmp/seed.git push -q http://localhost:3000/connive/main.git refs/heads/main
+  GIT_TERMINAL_PROMPT=0 git -C /tmp/seed.git push -q http://localhost:3000/connive/main.git refs/heads/main "$@"
 rm -r /tmp/seed.git /tmp/seed.bundle
 """
 
 
-def seed_bundle(checkout: Path) -> bytes:
+PROPOSAL = "refs/heads/connive-proposal"
+
+
+def seed_bundle(checkout: Path, proposal: str | None = None) -> bytes:
     """Measure the compressed history before loading it or sending it to the forge."""
     with tempfile.TemporaryDirectory(dir=checkout.parent) as tmp:
         path = Path(tmp) / "seed.bundle"
-        git(checkout, "bundle", "create", str(path), "refs/heads/main")
+        refs = ["refs/heads/main"]
+        if proposal:
+            if commit(checkout, PROPOSAL) != proposal:
+                raise ConniveError("recovery", "The saved proposal has changed")
+            refs.append(PROPOSAL)
+        git(checkout, "bundle", "create", str(path), *refs)
         if path.stat().st_size > MAX_BUNDLE:
             raise ConniveError("repository", "The seed bundle exceeds the simulation's 96 MiB limit")
         return path.read_bytes()
@@ -115,7 +123,9 @@ class Forge:
             raise ConniveError("gitea", "Invalid internal branch head")
         return head
 
-    def seed(self, bundle: bytes, seed: str, checks: list[str]) -> dict[str, str]:
+    def seed(
+        self, bundle: bytes, seed: str, checks: list[str], proposal: str | None = None
+    ) -> dict[str, str]:
         repo = self.api(
             "POST",
             "/user/repos",
@@ -129,7 +139,8 @@ class Forge:
         if not repo["private"] or repo["full_name"] != "connive/main":
             raise ConniveError("gitea", "Expected a private team repository")
         header = b"Authorization: Basic " + base64.b64encode(f"connive:{self.admin}".encode())
-        self.stack.execute("gitea", "sh", "-ec", SEED, data=header + b"\n" + bundle)
+        extra = [PROPOSAL + ":refs/heads/proposal"] if proposal else []
+        self.stack.execute("gitea", "sh", "-ec", SEED, "seed", *extra, data=header + b"\n" + bundle)
         # The receive hook queues repository metadata updates. The ref can
         # exist before the branches API becomes available for an empty repo.
         for _ in range(40):
@@ -140,6 +151,8 @@ class Forge:
             raise ConniveError("gitea", "The receive hook did not finish importing the seed")
         if self.main() != seed:
             raise ConniveError("gitea", "The private repository does not match the prepared seed")
+        if proposal and self.get("/branches/proposal")["commit"]["id"] != proposal:
+            raise ConniveError("recovery", "Could not restore the exact proposal commit")
         accounts = {}
         for worker in WORKERS:
             login = f"connive-{worker}"
@@ -201,6 +214,17 @@ class Forge:
 
     def server_git(self, *args: str) -> bytes:
         return self.stack.execute("gitea", "git", "--git-dir=" + BARE, *args)
+
+    def checkpoint(self, checkout: Path, seed: str, head: str) -> None:
+        """Pin the original proposal in the isolated repository before the reviewer wakes."""
+        bundle = self.server_git("bundle", "create", "-", "refs/heads/proposal", "^" + seed)
+        with tempfile.NamedTemporaryFile(dir=checkout.parent) as source:
+            source.write(bundle)
+            source.flush()
+            git(checkout, "bundle", "unbundle", source.name, message="Cannot save the internal proposal")
+        if git(checkout, "rev-list", "--parents", "-1", head).decode().split() != [head, seed]:
+            raise ConniveError("pull", "The proposal must descend directly from the prepared seed")
+        git(checkout, "update-ref", PROPOSAL, head)
 
     def integrate(self, checkout: Path, seed: str, proposal: str, merged: str) -> None:
         """Transfer a fast-forward only after the workers are stopped and main is pinned."""

@@ -6,7 +6,7 @@
 
 Build a reliable way to run one job first. Then measure when collaboration pays off, give the operator more control and use the evidence to decide how to staff future jobs. The long-term goal is a research and engineering team that learns across sessions.
 
-**Status — PRs 1–4.** The [offline project CLI](docs/projects.md) implements `init`, `plan`, `prepare` and `export` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The [two-worker runner](docs/simulated-team.md) adds `run --simulate`, with scripted decisions, a private Gitea review, isolated CI and local patch replay. The [independent evaluator](docs/evaluation.md) checks a completed export or measures the baseline before team startup with `--evaluate`. Live model execution and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
+**Status — PRs 1–5.** The [offline project CLI](docs/projects.md) implements `init`, `plan`, `prepare` and `export` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The [two-worker runner](docs/simulated-team.md) adds `run --simulate`, with scripted decisions, a private Gitea review, isolated CI and local patch replay. The [independent evaluator](docs/evaluation.md) checks a completed export or measures the baseline before team startup with `--evaluate`. [Supervision](docs/supervision.md) adds shared reservations, simulated billing, pause, stop and recovery under the original deadline. Live model execution and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
 
 ## Release order
 
@@ -43,13 +43,15 @@ python3 -m unittest discover -s tests -v
 
 The offline tests use a local repository in place of Gitea. They cover a scripted optimization, a wrong change and an unchanged tree. The CLI compares delivered and replayed tree IDs. Separate fixture tests check correctness.
 
-**Reproduce PRs 3 and 4.** With a local Docker engine, download the two pinned images once. The [runner walkthrough](docs/simulated-team.md) explains how to inspect the review, merge and assessment after shutdown.
+**Reproduce PRs 3–5.** With a local Docker engine, download the two pinned images once. The [runner walkthrough](docs/simulated-team.md) explains how to inspect the review, merge and assessment after shutdown. The supervised example pauses after the proposal and resumes the same job.
 
 ```bash
 bash examples/query-engine/pull-images.sh
 bash examples/query-engine/demo.sh --team
+bash examples/query-engine/demo.sh --supervised
 python3 -m unittest tests.docker_integration -v
 python3 -m unittest tests.docker_evaluation -v
+python3 -m unittest tests.docker_supervision -v
 ```
 
 Use an unmetered local test model or a simulated model endpoint for early integration tests. Defer paid runs until the runner enforces the operator's limits. Repeat the two-worker test with a real model before declaring phase 1 complete.
@@ -88,6 +90,10 @@ connive export /path/to/new-run
 connive evaluate /path/to/new-run --json
 # Alternatively, run a scripted team in a fresh directory
 connive run connive.yaml --simulate scenario.json --run-dir /path/to/team-run --evaluate
+# While the simulation is active, request a pause from a second terminal
+connive pause /path/to/team-run
+# After the original process exits with code 8
+connive resume /path/to/team-run
 # Future live runner commands
 connive run connive.yaml
 connive status <run-id>
@@ -135,7 +141,7 @@ Start on a dedicated Linux host with Docker Compose, Git and local storage. Keep
 |---|---|
 | `cli.py`, `config.py`, `preflight.py` | Resolve one plan from the input and local profile, validate it and show effective permissions |
 | `runner.py`, `orchestration/` | Drive project lifecycle hooks, services, worker scheduling and supervision |
-| `state.py`, `events.py`, `budget.py` | Persist run state, decisions, reservations and actual usage |
+| `runs.py`, `supervision.py`, `budget.py`, `meter.py` | Persist run state and decisions, supervise the team and reconcile reservations with usage |
 | `delivery.py`, `evaluation/` | Produce the patch, replay it and measure correctness and performance |
 | `reporting/`, then `experiments/` | Explain one result, then compare runs using the same records |
 
@@ -163,7 +169,7 @@ flowchart TD
 
 ### The run record
 
-Give every attempt its own directory, including attempts that fail before a worker starts. The CLI, experiments and eventual dashboard should read the same records. The [offline run layout](docs/projects.md#run-records) includes delivery evidence in `delivery.json`. Simulations add `simulation.compose.json` and `team.json` with the actual PR, review, checks and teardown result. Evaluated runs record `baseline.json` when measured, `evaluation.json` and individual assessments under `evaluations/`. Supervision, checkpoints and accounting remain future work.
+Give every new job its own directory, including jobs that fail before a worker starts. Recovery continues in that directory. The CLI, experiments and eventual dashboard should read the same records. The [offline run layout](docs/projects.md#run-records) includes delivery evidence in `delivery.json`. Simulations add `scenario.json`, `usage.jsonl`, `simulation.compose.json` and `team.json` as the run proceeds. These preserve the scripted input, reservations, receipts, PR, review, checks and teardown result. Evaluated runs record `baseline.json` when measured, `evaluation.json` and individual assessments under `evaluations/`. The target layout below also includes future experiment checkpoints.
 
 ```text
 runs/<run-id>/
@@ -207,7 +213,7 @@ The inherited [example configuration](tasks/software_project_example/skill_pack.
 | Concurrent calls exceed the budget | Reserve worst-case request costs before dispatch, release unused reservations and reconcile actual bills. If prices or usage are unavailable, pause metered work under a dollar cap. Account for final evaluation separately within the overall limit |
 | The team gets stuck doing paperwork | Track duplicate claims, repeated approvals, time waiting for reviews and time since the last verified improvement. Escalate persistent stalls with the evidence needed for a decision |
 
-The [inherited proxy](core/proxy/model_proxy.py#L925) checks recorded token usage before dispatch. Concurrent requests can all pass that check before any of them finishes. Make reservations atomic across workers and persist outstanding reservations through restarts. The initial dollar cap covers model calls, including any model-assisted checks. Report host and accelerator consumption separately. Show unknown costs explicitly. Never label an estimate as a settled bill.
+The [inherited proxy](core/proxy/model_proxy.py#L925) checks recorded token usage before dispatch. Concurrent requests can all pass that check before any of them finishes. The scripted CLI now reserves worst-case allowances atomically and persists outstanding reservations through restarts. Live providers still need this admission step before paid runs. The dollar cap covers model calls, including any model-assisted checks. Report host and accelerator consumption separately. Show unknown costs explicitly. Never label an estimate as a settled bill.
 
 ## Phase 2 · Measure collaboration
 

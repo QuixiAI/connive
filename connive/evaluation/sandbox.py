@@ -7,6 +7,7 @@ import select
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import median
@@ -115,12 +116,27 @@ def _lifecycle(stack: Stack, suite: Suite, head: str, objects: dict[str, str], a
     return results
 
 
-def measure(work: Path, suite: Suite, head: str, tree: str, run_id: str) -> dict:
+def measure(
+    work: Path,
+    suite: Suite,
+    head: str,
+    tree: str,
+    run_id: str,
+    *,
+    guard: Callable[[], float] | None = None,
+    engine: str | None = None,
+) -> dict:
     """Measure a checkout whose commit and tree have already been verified."""
     checkout = work / "_deliver"
     write_record(work / "prepare.json", {"network": "offline"})
     write_record(work / "delivery.json", {"head": head})
-    stack = Stack(run_id + "-evaluation", work, ci_only=True)
+    stack = Stack(run_id + "-evaluation", work, ci_only=True, owner_root=work.parent)
+    if engine:
+        # SIGKILL can leave the previous assessment's CI running after delivery.
+        # Reap only the supervised run on its recorded local engine.
+        stack.reclaim(engine)
+        stack.cleanup()
+    stack.guard = guard
     started_at = datetime.now(UTC).isoformat()
     started = time.monotonic()
     stack.deadline = started + suite.options.timeout_seconds
@@ -152,7 +168,7 @@ def measure(work: Path, suite: Suite, head: str, tree: str, run_id: str) -> dict
         "project": stack.name,
         "environment": {
             "image_id": stack.image_ids["ci"],
-            "profile_sha256": hashlib.sha256(stack.spec).hexdigest(),
+            "profile_sha256": stack.profile_sha256,
         },
         "policy": suite.policy(),
         "tests": results[: len(suite.tests)],

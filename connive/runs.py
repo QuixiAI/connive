@@ -9,16 +9,43 @@ import stat
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypeGuard
 from uuid import uuid4
 
+from .budget import Ledger
 from .config import Project, contains_credential
 from .errors import ConniveError
 from .preflight import build_plan
 from .repository import commit, git, tree_id
+
+SUPERVISION = (
+    "attempt",
+    "engine_sha256",
+    "suite_sha256",
+    "started_at",
+    "deadline_at",
+    "usage_sha256",
+    "workers",
+    "active_workers",
+    "proposal_head",
+    "cleanup",
+    "integration_head",
+)
+_lease: ContextVar[int | None] = ContextVar("run_lease", default=None)
+
+
+def compose_lease() -> tuple[int, ...]:
+    """Keep the run locked if a mutating Compose client outlives its controller."""
+    fd = _lease.get()
+    return () if fd is None else (fd,)
+
+
+def location_digest(root: Path) -> str:
+    return hashlib.sha256(os.fsencode(root.resolve())).hexdigest()
 
 
 def digest(path: Path) -> str:
@@ -42,6 +69,11 @@ def write_text(path: Path, text: str) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(name, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     finally:
         Path(name).unlink(missing_ok=True)
 
@@ -62,7 +94,7 @@ def read_record(path: Path, expected: str | None = None) -> dict:
 
 
 @contextmanager
-def locked(directory: Path) -> Iterator[None]:
+def locked(directory: Path, *, busy_ok: bool = False) -> Iterator[bool]:
     """One writer per run. An exit or signal automatically releases this lock."""
     try:
         fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -72,8 +104,15 @@ def locked(directory: Path) -> Iterator[None]:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            if busy_ok:
+                yield False
+                return
             raise ConniveError("run", "Another operation is using this run") from None
-        yield
+        token = _lease.set(fd)
+        try:
+            yield True
+        finally:
+            _lease.reset(token)
     finally:
         os.close(fd)
 
@@ -86,6 +125,7 @@ class Run:
     team_head: str | None = None
     team_sha256: str | None = None
     baseline_sha256: str | None = None
+    supervision: dict = field(default_factory=dict)
 
     @classmethod
     def resume(cls, path: Path, *, start_team: bool = False) -> "Run":
@@ -122,13 +162,15 @@ class Run:
         baseline_digest = state.get("baseline_sha256")
         if baseline_digest is not None and not valid_hex(baseline_digest, 64):
             raise ConniveError("run", "Invalid baseline record digest in state.json")
-        return cls(path, run_id, checksum, team_head, team_digest, baseline_digest)
+        persisted = {key: state[key] for key in SUPERVISION if key in state}
+        return cls(path, run_id, checksum, team_head, team_digest, baseline_digest, persisted)
 
     def record(self, status: str, **details: object) -> None:
         event = {
             "run_id": self.run_id,
             "updated_at": datetime.now(UTC).isoformat(),
             "status": status,
+            **self.supervision,
             **details,
         }
         if self.manifest_sha256:
@@ -185,7 +227,9 @@ def create_run_directory(project: Project, requested: Path) -> Path:
     return root
 
 
-def prepare(project: Project, requested: Path, *, simulation: dict | None = None) -> dict:
+def prepare(
+    project: Project, requested: Path, *, simulation: dict | None = None, scenario: dict | None = None
+) -> dict:
     root = create_run_directory(project, requested)
     run = Run(root, uuid4().hex)
     with locked(root), run.operation("preparing"):
@@ -205,8 +249,14 @@ def prepare(project: Project, requested: Path, *, simulation: dict | None = None
         }
         if simulation is not None:
             manifest["simulation"] = simulation
+            if scenario is not None:
+                manifest["simulation"] = {**simulation, "location_sha256": location_digest(root)}
         write_record(root / "manifest.json", manifest)
         run.manifest_sha256 = digest(root / "manifest.json")
+        if scenario is not None:
+            write_record(root / "scenario.json", scenario)
+            ledger = Ledger.for_run(root, manifest, run.manifest_sha256)
+            run.supervision.update(attempt=0, usage_sha256=ledger.create(), workers={}, active_workers=0)
         run.record("team_ready" if simulation is not None else "prepared", base_sha=base, seed_sha=seed_sha)
     return {
         "status": "prepared",

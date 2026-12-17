@@ -48,6 +48,8 @@ jobs:
         run: python -m unittest tests.docker_integration -v
       - name: Verify independent grading and held-out checks
         run: python -m unittest tests.docker_evaluation -v
+      - name: Exercise spending limits, operator commands and crash recovery
+        run: python -m unittest tests.docker_supervision -v
 
   python:
     runs-on: ubuntu-latest

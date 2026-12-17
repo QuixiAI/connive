@@ -80,7 +80,7 @@ cat "$run/debrief.md"
 `team.json` records the issue, accounts, PR number, proposed commit, review
 ID and decision, required statuses, merge commit, CI outcomes and cleanup.
 `events.jsonl` records the ordered transitions and worker counts.
-`delivery.json` records the team report's SHA-256 alongside the patch digest.
+`delivery.json` records SHA-256 digests of the team report, usage journal and patch.
 The merged Git history remains in `_seed`, so a live server is unnecessary.
 
 ```bash
@@ -125,23 +125,20 @@ fixture. A command requiring unavailable dependencies will fail.
   is disabled. Each suite gets its own non-root CI daemon with networking
   disabled, a read-only root filesystem and temporary storage. Only trusted
   controller input reaches the service control sockets.
-- The configured duration covers worker wake-up through integration. Setup
-  has its own three-minute timeout. Scripted requests are counted separately.
-  Model token consumption and cost are zero. Paid execution and enforcement
-  of provider budgets remain future work.
+- The configured duration covers worker wake-up through integration, including
+  pauses, downtime and recovery after the clock starts. Initial team setup
+  has its own three-minute timeout. Model consumption and cost are zero.
+  Add `--simulate-usage examples/query-engine/usage.json` to exercise the
+  token and spending limits with known prices and receipts.
 - Ctrl-C and termination signals trigger cleanup. A failed check, a rejected
   review, a missed deadline or incomplete teardown blocks delivery. Inspect
-  `state.json`, `events.jsonl` and `team.json`. Start another team attempt in
-  a fresh directory. An interrupted export can retry the frozen commit using
+  `state.json`, `events.jsonl` and `team.json`. An interrupted export can retry the frozen commit using
   `connive export "$run"` after a verified integration.
-- A host crash or uncatchable signal can leave resources behind. Verify the
-  project name in `team.json` and the Compose file before manual cleanup.
-  With the original Docker context, run the following from the project root.
-
-```bash
-project="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["project"])' "$run/team.json")"
-docker compose -p "$project" -f "$run/simulation.compose.json" down --volumes
-```
+- Use `connive pause "$run"` and then `connive resume "$run"` to continue
+  a team. After a crash, use `resume` to recover or `connive stop "$run"`
+  to end the run. Keep the original Docker engine and run directory. The
+  controller needs surviving endpoint receipts to reconcile uncertain
+  requests before removing services. See [budgets and recovery](supervision.md).
 
 Use a disposable host for untrusted code. Review and team CI govern the
 internal merge. The independent verdict grades the exported patch and
@@ -152,8 +149,9 @@ leaves it available on a failed check or missed target.
 ```bash
 python -m unittest discover -s tests -v
 python -m unittest tests.docker_integration -v
+python -m unittest tests.docker_supervision -v
 ```
 
-The second command needs Docker and the pinned images. It checks successful
+The last two commands need Docker and the pinned images. They check successful
 replay, a failing baseline, an incomplete Git archive, an incorrect change,
-a rejected review, deadline expiry and termination with an active worker.
+a rejected review, spending limits, deadline expiry, shutdown and recovery.

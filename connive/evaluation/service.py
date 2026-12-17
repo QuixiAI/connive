@@ -6,7 +6,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..errors import ConniveError
+from ..orchestration.stack import Stack
 from ..runs import Run, digest, locked, read_record, valid_hex, write_record
+from ..supervision import Controls
 from .evidence import baseline_checkout, check_delivery, completed, manifest_for, replay_checkout
 from .report import check_destination, publish
 from .sandbox import measure
@@ -43,12 +45,25 @@ def _baseline(run: Run, manifest: dict, suite: Suite, *, before_team: bool) -> d
     with tempfile.TemporaryDirectory(prefix=".baseline-", dir=run.path) as tmp:
         work = Path(tmp)
         baseline_checkout(run.path, manifest, work)
+
+        def guard() -> float:
+            Controls(run).check()
+            return suite.options.timeout_seconds
+
         data = {
             "schema_version": 1,
             "run_id": run.run_id,
             "manifest_sha256": run.manifest_sha256,
             "before_team": before_team,
-            **measure(work, suite, manifest["base_sha"], manifest["base_tree"], run.run_id),
+            **measure(
+                work,
+                suite,
+                manifest["base_sha"],
+                manifest["base_tree"],
+                run.run_id,
+                guard=guard if before_team else None,
+                engine=run.supervision.get("engine_sha256"),
+            ),
         }
     write_record(path, data)
     run.baseline_sha256 = digest(path)
@@ -58,16 +73,26 @@ def _baseline(run: Run, manifest: dict, suite: Suite, *, before_team: bool) -> d
 def before_team(run: Run, options: Options, progress: Progress | None) -> dict | None:
     """An invalid baseline stops the simulation before any team services start."""
     state = {"stage": "running", "status": "failed"}
+    reuse = bool(run.baseline_sha256)
     if progress:
-        progress("baseline")
+        progress("baseline_reused" if reuse else "baseline")
     try:
         manifest = manifest_for(run)
         suite = Suite.resolve(run.path, manifest, options)
+        if not reuse:
+            # Pin even a partially measured suite. A restart cannot replace the
+            # external tests just because no baseline result was published.
+            policy = suite.policy_sha256()
+            if run.supervision.setdefault("suite_sha256", policy) != policy:
+                raise ConniveError("baseline", "Use the original trusted checks")
+            if not run.supervision.get("engine_sha256"):
+                run.supervision["engine_sha256"] = Stack(run.run_id, run.path).engine()
+            run.record("running", phase="baseline_starting")
         baseline = _baseline(run, manifest, suite, before_team=True)
     except ConniveError as error:
         return publish(run, state, Decision("unverified", str(error)), error=error.check)
     passed = valid_baseline(baseline)
-    run.record("running", phase="baseline_measured", passed=passed)
+    run.record("running", phase="baseline_reused" if reuse else "baseline_measured", passed=passed)
     if passed:
         return None
     return publish(
@@ -119,7 +144,12 @@ def evaluate_run(directory: Path, options: Options, progress: Progress | None = 
                 if valid_baseline(baseline):
                     phase("candidate")
                     candidate = measure(
-                        work, suite, delivery["delivered_head"], delivery["delivered_tree"], run.run_id
+                        work,
+                        suite,
+                        delivery["delivered_head"],
+                        delivery["delivered_tree"],
+                        run.run_id,
+                        engine=run.supervision.get("engine_sha256"),
                     )
                     # The lock keeps out other CLI writers. Detect manual changes during measurement too.
                     check_delivery(run, state)

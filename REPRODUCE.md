@@ -78,6 +78,14 @@ The latter measures the pinned base before launching workers. To reproduce
 the verdict tests, run `python -m unittest tests.docker_evaluation -v` after
 the image download.
 
+For [budgets and recovery](docs/supervision.md), run
+`bash examples/query-engine/demo.sh --supervised` with the same images.
+The fixture pauses at the internal PR and resumes through independent evaluation.
+Run `python -m unittest tests.docker_supervision -v` for budget exhaustion,
+cancellation, hard kills and recovery. The spending figures are simulated.
+These controls apply to the scripted project CLI. The benchmark stacks below
+retain their existing provider and budget behavior.
+
 The benchmark system is organized into three levels, one top-level directory each.
 
 | Directory | Role |

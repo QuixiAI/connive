@@ -66,23 +66,30 @@ class Team:
             raise ConniveError("worker", "Worker did not acknowledge the kickoff")
         self.active.append(name)
 
-    def propose(self) -> tuple[int, str]:
-        reply = self.stack.request("worker1", {"action": "propose"})
+    def propose(self, *, replay: bool, restored_branch: bool) -> tuple[int, str]:
+        request = {
+            "action": "propose",
+            "restored_branch": restored_branch,
+            "replay": asdict(self.case) if replay and not restored_branch else None,
+        }
+        reply = self.stack.request("worker1", request)
         if reply.get("number") != 2 or not valid_hex(reply.get("head"), 40):
             raise ConniveError("pull", "Expected issue #1 followed by internal pull request #2")
         return reply["number"], reply["head"]
 
-    def review(self, number: int, head: str) -> None:
-        self.stack.request("worker2", {"action": "review", "number": number, "head": head})
+    def review(self, number: int, head: str, *, replay: bool) -> None:
+        self.stack.request(
+            "worker2",
+            {
+                "action": "review",
+                "number": number,
+                "head": head,
+                "replay": asdict(self.case) if replay else None,
+            },
+        )
 
     def merge(self, number: int, head: str) -> None:
         self.stack.request("worker2", {"action": "merge", "number": number, "head": head})
-
-    def calls(self) -> dict:
-        counts = self.stack.request("model", {"action": "usage"})["calls"]
-        if set(counts) != set(WORKERS) or any(n not in (0, 1) for n in counts.values()):
-            raise ConniveError("simulation", "Unexpected number of scripted requests")
-        return counts
 
     def stop(self) -> None:
         self.stack.stop(*WORKERS)

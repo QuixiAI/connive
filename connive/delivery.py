@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .config import contains_credential, contains_secret_literal
 from .errors import ConniveError
+from .orchestration.dispatch import Dispatch
 from .preflight import WORKFLOW, invoke_pack
 from .repository import changed_files, commit, git, inspect_source, stage_commit, tree_id
 from .runs import Run, digest, locked, read_record, valid_hex, write_record
@@ -45,6 +46,8 @@ class Preparation:
                 or team.get("cleanup") != "verified"
             ):
                 raise ConniveError("run", "Team evidence does not match the frozen integration")
+            if manifest["simulation"].get("supervision") == 1:
+                Dispatch(run, manifest).verify_complete(team.get("usage", {}))
         meta = read_record(run.path / "prepare.json", manifest["prepare_sha256"])
         if (
             meta.get("run_id") != run.run_id
@@ -213,6 +216,7 @@ def verify_delivery(run: Run, prepared: Preparation, team_tree: str, scratch: Pa
         "patch_bytes": patch.stat().st_size,
         "reproduction": "debrief.md",
         **({"team_sha256": run.team_sha256} if run.team_sha256 else {}),
+        **({"usage_sha256": run.supervision["usage_sha256"]} if "usage_sha256" in run.supervision else {}),
     }
 
 
@@ -224,6 +228,11 @@ def debrief(result: dict) -> str:
             "Two scripted workers used a private Gitea repository. See `team.json` for "
             "the proposal, review and CI results and `events.jsonl` for the timeline. "
             "The stack was removed before export.\n\n"
+        )
+    if "usage_sha256" in result:
+        team += (
+            "The scripted team made no inference calls and spent USD 0 on models. "
+            "See `team.json` for simulated charges and `usage.jsonl` for the reservations and receipts.\n\n"
         )
     return f"""# Local patch replay
 

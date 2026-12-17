@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from ..config import Project, contains_secret_literal
+from ..config import Project, contains_credential, contains_secret_literal
 from ..delivery import check_paths
 from ..errors import ConniveError
 from ..repository import git
@@ -65,7 +65,9 @@ class Scenario:
                 "configuration", "The simulation needs a nonempty find string and a distinct edit"
             )
         if any(
-            contains_secret_literal(line) for text in (case.find, case.replace) for line in text.splitlines()
+            contains_credential(line) or contains_secret_literal(line)
+            for text in (case.find, case.replace)
+            for line in text.splitlines()
         ):
             raise ConniveError("configuration", "Remove credential material from the simulation")
         return case

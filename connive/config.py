@@ -2,13 +2,15 @@
 
 import re
 from dataclasses import dataclass
-from decimal import Decimal
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from .errors import ConniveError
+from .meter import units
 
 MAX_CONFIG_BYTES = 128 * 1024
 DEFAULT_CONFIG = """\
@@ -87,7 +89,18 @@ class _Loader(yaml.SafeLoader):
             if key.value in seen:
                 raise ConniveError("configuration", f"Duplicate field on line {key.start_mark.line + 1}")
             seen.add(key.value)
-        return super().construct_mapping(node, deep)
+        result = super().construct_mapping(node, deep)
+        for key, raw in node.value:
+            if key.value == "budget_usd" and raw.tag == "tag:yaml.org,2002:float":
+                # Never authorize a rounded-up amount after the YAML float conversion.
+                try:
+                    if Decimal(raw.value) != Decimal(str(result[key.value])):
+                        raise ValueError
+                except (InvalidOperation, ValueError):
+                    raise ConniveError(
+                        "configuration", "Use an exact decimal amount for limits.budget_usd"
+                    ) from None
+        return result
 
 
 def _mapping(value: Any, fields: str, name: str) -> dict[str, Any]:
@@ -183,8 +196,16 @@ def _limits(value: Any) -> Limits:
     seconds = Decimal(match[1]) * {"s": 1, "m": 60, "h": 3600}[match[2]]
     if not seconds or int(seconds) != seconds:
         raise ConniveError("configuration", "limits.duration must resolve to positive whole seconds")
+    try:
+        datetime.now(UTC) + timedelta(seconds=int(seconds))
+    except OverflowError:
+        raise ConniveError("configuration", "limits.duration exceeds the supported calendar range") from None
     tokens = int(_positive(data.get("max_model_tokens", 1_000_000), "limits.max_model_tokens", integer=True))
     budget = _positive(data.get("budget_usd", 15), "limits.budget_usd")
+    try:
+        units(budget)
+    except ValueError:
+        raise ConniveError("configuration", "Use at most 12 decimal places for limits.budget_usd") from None
     return Limits(duration, int(seconds), tokens, budget)
 
 

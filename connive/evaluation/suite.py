@@ -1,6 +1,7 @@
 """Resolve trusted, single-file Python checks without importing any project code."""
 
 import hashlib
+import json
 import shlex
 import stat
 from dataclasses import dataclass
@@ -100,3 +101,6 @@ class Suite:
             "target_ratio": self.target,
             "repetitions": REPETITIONS if self.benchmark else 0,
         }
+
+    def policy_sha256(self) -> str:
+        return hashlib.sha256(json.dumps(self.policy(), sort_keys=True).encode()).hexdigest()

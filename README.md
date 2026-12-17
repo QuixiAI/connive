@@ -6,7 +6,8 @@ Connive is QuixiAI's open-source harness for teams of coding agents. Workers tak
 on tasks, share findings and review changes in a private development environment.
 You can run one worker or a team using Codex, Claude Code, Copilot or Pi.
 
-**Available today** — plan a local project, [run two scripted workers](docs/simulated-team.md)
+**Available today** — plan a local project, [run two scripted workers](docs/simulated-team.md),
+[test a shared budget and recover interrupted runs](docs/supervision.md)
 and [independently evaluate the patch](docs/evaluation.md) without inference. You can also run
 [ProgramBench](tasks/programbench/README.md) or
 [DeepSWE-Hard](tasks/deepswe/README.md), or explore the
@@ -56,6 +57,20 @@ passes. After teardown, the evaluator checks the replay against the original
 tests and compares throughput with the 1.30× target. See the
 [simulation guide](docs/simulated-team.md) for the `connive run --evaluate`
 workflow. No provider key is needed.
+
+### Pause and resume a team
+
+With the same images installed, try a run that pauses after the first proposal
+and resumes under the original deadline.
+
+```bash
+bash examples/query-engine/demo.sh --supervised
+```
+
+The example accounts for 1,600 simulated tokens and USD 0.0042 across both
+attempts. Actual model spend is zero. The [supervision guide](docs/supervision.md)
+shows how to set a lower cap, use `pause`, `resume` and `stop`, and inspect
+outstanding reservations after an interruption.
 
 ### Evaluate an existing export
 

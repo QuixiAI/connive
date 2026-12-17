@@ -47,6 +47,7 @@ class RunnerTests(LocalProject):
             {"replace": base["find"]},
             {"replace": "\ud800"},
             {"replace": "SERVICE_API_KEY=private-canary"},
+            {"replace": "connect(user, password='private-canary')"},
             {"extra": "field"},
         ):
             with self.subTest(change=change):

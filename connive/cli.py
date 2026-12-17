@@ -15,7 +15,7 @@ from .evaluation.service import evaluate_run
 from .evaluation.suite import DEFAULT_TIMEOUT, Options
 from .evaluation.verdict import EXIT_CODES
 from .preflight import Plan, plan_project
-from .runner import simulate
+from .runner import control, resume_team, simulate
 from .runs import prepare
 
 
@@ -39,6 +39,18 @@ def parser() -> argparse.ArgumentParser:
         metavar="SCENARIO.json",
         help="Replace the planned model and harness with a local scripted edit and review",
     )
+    run.add_argument(
+        "--simulate-usage",
+        type=Path,
+        metavar="USAGE.json",
+        help="Test the shared limits using explicit simulated prices, bounds and usage",
+    )
+    pause = sub.add_parser("pause", help="Request a recoverable pause. The original deadline stays in force")
+    stop = sub.add_parser("stop", help="Stop an unfinished team permanently and remove its services")
+    resume = sub.add_parser("resume", help="Recover a paused, interrupted or abandoned scripted team")
+    for command in (pause, stop, resume):
+        command.add_argument("run_dir", type=Path)
+    resume.add_argument("--suite", type=Path, help="The original external evaluation suite, if used")
     for command in (plan, prep, run):
         command.add_argument("config", nargs="?", type=Path, default=Path("connive.yaml"))
     for command in (prep, run):
@@ -62,7 +74,7 @@ def parser() -> argparse.ArgumentParser:
             metavar="SECONDS",
             help=f"Separate allowance for each measurement phase (default {DEFAULT_TIMEOUT})",
         )
-    for command in (plan, prep, run, export, evaluate):
+    for command in (plan, prep, run, export, evaluate, pause, stop, resume):
         command.add_argument(
             "--json", action="store_true", help="Write one JSON document, including on failure"
         )
@@ -106,19 +118,42 @@ def show_progress(phase: str) -> None:
     message = {
         "evaluating": "Checking the export and replaying the patch independently",
         "baseline": "Measuring the pinned baseline in isolated containers",
+        "baseline_reused": "Checking the saved baseline against the original evaluation policy",
         "candidate": "Checking and measuring the replay with the original trusted scripts",
         "services_starting": "Starting a private Gitea repository",
         "seeded": "Checking the pinned base and prepared repository",
         "clock_started": "Starting the scripted team",
         "pull_opened": "Worker 1 opened the proposal. Waiting for peer review",
+        "pull_restored": "Restored the original proposal. Checking peer review again",
         "merged": "Worker 2 merged the approved proposal. Checking the integrated commit",
         "main_frozen": "Recorded the integration. Removing the temporary services",
+        "clock_resumed": "Continuing under the original deadline",
+        "decision_replayed": "Reusing a recorded scripted decision without a new request",
     }.get(phase)
     if message:
         print(message, file=sys.stderr, flush=True)
 
 
+def show_usage(usage: dict) -> None:
+    data = usage["accounting"]
+    if data["mode"] == "simulated":
+        print(
+            f"Simulated    {data['used_tokens']:,}/{data['token_limit']:,} tokens, "
+            f"USD {data['accounted_usd']} accounted, {data['reserved_usd']} held, "
+            f"{data['budget_usd']} cap"
+        )
+    print("Actual model usage   0 tokens, USD 0")
+
+
 def show_result(result: dict) -> None:
+    if result["status"] in {"pause_requested", "stop_requested", "paused", "budget_exhausted", "stopped"}:
+        print(f"Team · {result['status']} · {result['run_dir']}")
+        if "detail" in result:
+            print(result["detail"])
+        if "usage" in result:
+            show_usage(result["usage"])
+        print("See state.json and events.jsonl for the latest state.")
+        return
     if "team" in result:
         pr = result["team"]["pull_request"]
         print(f"Scripted team · {result['run_dir']}")
@@ -126,6 +161,7 @@ def show_result(result: dict) -> None:
             f"Internal PR #{pr['number']} opened by {pr['author']}, reviewed and merged by {pr['merged_by']}"
         )
         print("Team CI passed. Services removed. No inference.")
+        show_usage(result["team"]["usage"])
     if result["status"] == "prepared":
         print(f"Prepared {result['run_dir']}\nBase commit  {result['base_sha']}")
         print(f"Team checkout  {result['team_dir']}\nCommit changes on its main branch before export.")
@@ -164,6 +200,10 @@ def main(argv: list[str] | None = None) -> int:
             progress = None if args.json else show_progress
             if args.command == "prepare":
                 result = prepare(load_project(args.config), args.run_dir)
+            elif args.command in ("pause", "stop"):
+                result = control(args.run_dir, args.command)
+            elif args.command == "resume":
+                result = resume_team(args.run_dir, suite=args.suite, progress=progress)
             elif args.command == "evaluate":
                 result = evaluate_run(args.run_dir, evaluation_options(args), progress)
             elif args.command == "run":
@@ -175,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.run_dir,
                     progress=progress,
                     evaluation=evaluation_options(args) if args.evaluate else None,
+                    usage=args.simulate_usage,
                 )
             else:
                 result = export_run(args.run_dir)
@@ -189,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Evidence     {args.run_dir / 'evaluation.json'}")
             if assessment:
                 return EXIT_CODES[assessment["verdict"]]
+            if args.command in ("run", "resume"):
+                return {"budget_exhausted": 7, "paused": 8, "stopped": 9}.get(result["status"], 0)
         return 0
     except KeyboardInterrupt:
         error = ConniveError("interrupted", "Interrupted")

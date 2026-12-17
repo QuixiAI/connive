@@ -1,18 +1,24 @@
 """A disposable, offline Compose profile. No mounted project, published port or Docker socket."""
 
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 from ..errors import ConniveError
+from ..meter import WORKER_NAMES
+from ..runs import compose_lease, valid_hex, write_text
 
 # Pin multi-platform indexes. The operator pulls these explicitly, before sharing any code.
 GITEA = "gitea/gitea@sha256:4216d612992a25ed5fe6062679ca0be0b224f93c0b6fdba03e6c8f3d623cfb4e"
 PYTHON = "python@sha256:90744cff8f32887f075c47d747a173ff333e9e98801667af93c357fa9f5e28ff"
-WORKERS = ("worker1", "worker2")
+WORKERS = WORKER_NAMES
+OWNER = "io.connive.owner"
 SOCKET = "/tmp/connive-control"
 # Only the controller can reach a service's Unix socket using docker exec.
 RELAY = f"""
@@ -128,13 +134,22 @@ def local_socket() -> str:
 
 
 class Stack:
-    def __init__(self, run_id: str, directory: Path, *, ci_only: bool = False):
+    def __init__(
+        self, run_id: str, directory: Path, *, ci_only: bool = False, owner_root: Path | None = None
+    ):
         self.name = "connive-" + run_id
         self.directory = directory
         self.ci_only = ci_only
         spec = profile()
         if ci_only:
             spec = {"services": {"ci": spec["services"]["ci"]}}
+        self.profile_sha256 = hashlib.sha256(json.dumps(spec, indent=2).encode()).hexdigest()
+        root = owner_root or directory
+        self.owner = hashlib.sha256(os.fsencode(root.resolve()) + b"\0" + self.name.encode()).hexdigest()
+        for service in spec["services"].values():
+            service["labels"] = {OWNER: self.owner}
+        if not ci_only:
+            spec["networks"]["default"]["labels"] = {OWNER: self.owner}
         self.spec = json.dumps(spec, indent=2).encode()
         self.host = ""
         self.deadline = time.monotonic() + 180
@@ -142,9 +157,12 @@ class Stack:
         self.image_ids: dict[str, str] = {}
         self.started = False
         self.env = docker_env()
+        self.guard: Callable[[], float] | None = None
 
     def remaining(self) -> float:
         left = self.deadline - time.monotonic()
+        if self.guard:
+            left = min(left, self.guard())
         if left <= 0:
             raise ConniveError("deadline", "The run deadline expired")
         return left
@@ -156,24 +174,42 @@ class Stack:
         if self.host:
             command.extend(["--host", self.host])
         try:
-            result = subprocess.run(
-                [*command, *args],
-                env=self.env,
-                cwd=self.directory,
-                input=data,
-                capture_output=True,
-                timeout=min(self.remaining(), timeout),
-                check=False,
-            )
+            duration = min(self.remaining(), timeout)
+            poll = self.guard and args[:3] == ("exec", "-i", self.ids.get("ci"))
+            with (
+                subprocess.Popen(
+                    [*command, *args],
+                    env=self.env,
+                    cwd=self.directory,
+                    pass_fds=compose_lease() if args[0] == "compose" else (),
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                ) as child,
+                ThreadPoolExecutor(max_workers=1) as pool,
+            ):
+                try:
+                    if poll:
+                        # Keep one continuous stdin transfer. Retrying communicate()
+                        # after a short timeout can strand a partially sent archive.
+                        transfer = pool.submit(child.communicate, data, timeout=duration)
+                        while not transfer.done():
+                            wait([transfer], timeout=min(0.25, self.remaining()))
+                        out, _ = transfer.result()
+                    else:
+                        out, _ = child.communicate(data, timeout=duration)
+                finally:
+                    if child.poll() is None:
+                        child.kill()
         except subprocess.TimeoutExpired:
             self.remaining()
             raise ConniveError("docker", f"{error} (timeout)") from None
         except OSError:
             raise ConniveError("docker", "Install Docker Engine and the Compose v2 plugin") from None
-        if result.returncode:
+        if child.returncode:
             # Service errors and Docker diagnostics may include privileged input.
             raise ConniveError("docker", error)
-        return result.stdout
+        return out
 
     def compose(self, *args: str, error: str) -> bytes:
         return self.docker(
@@ -196,8 +232,58 @@ class Stack:
             for args in (("ps", "-aq"), ("network", "ls", "-q"), ("volume", "ls", "-q"))
         )
 
-    def preflight(self) -> None:
+    def engine(self) -> str:
+        """Bind the job to one local engine before the first Compose mutation."""
         self.host = local_socket()
+        identity = self.docker(
+            "info", "--format", "{{.ID}}", error="Start a local Linux Docker engine"
+        ).strip()
+        if not identity or identity == b"<no value>":
+            raise ConniveError("docker", "Cannot identify the local Docker engine")
+        return hashlib.sha256(identity).hexdigest()
+
+    def reclaim(self, engine: str) -> None:
+        """Adopt only the resources of this exact run for reconciliation and teardown."""
+        if not valid_hex(engine, 64) or self.engine() != engine:
+            raise ConniveError("recovery", "Select the original local Docker engine before recovery")
+        label = f"label=com.docker.compose.project={self.name}"
+        unsafe = ConniveError("recovery", "Unexpected Compose resources. Refusing to adopt or remove them")
+        if self.docker("volume", "ls", "-q", "--filter", label).strip():
+            raise unsafe
+        networks = self.docker("network", "ls", "-q", "--filter", label).decode().split()
+        for network in networks:
+            info = json.loads(self.docker("network", "inspect", network))[0]
+            if (
+                self.ci_only
+                or info["Name"] != self.name + "_default"
+                or info["Labels"].get(OWNER) != self.owner
+                or not info["Internal"]
+            ):
+                raise unsafe
+        services = json.loads(self.spec)["services"]
+        instances = self.docker("ps", "-aq", "--no-trunc", "--filter", label).decode().split()
+        seen: set[str] = set()
+        for cid in instances:
+            info = json.loads(self.docker("inspect", cid))[0]
+            labels = info["Config"]["Labels"]
+            name = labels.get("com.docker.compose.service")
+            if (
+                not valid_hex(cid, 64)
+                or name not in services
+                or name in seen
+                or labels.get(OWNER) != self.owner
+                or info["Config"]["Image"] != services[name]["image"]
+            ):
+                raise unsafe
+            seen.add(name)
+            if info["State"]["Running"]:
+                self.ids[name] = cid
+                self.verify(name)
+        self.started = bool(instances or networks)
+
+    def preflight(self) -> None:
+        if not self.host:
+            self.host = local_socket()
         info = self.docker(
             "info",
             "--format",
@@ -224,7 +310,7 @@ class Stack:
         if self.resources():
             raise ConniveError("docker", "Refusing to reuse existing Compose resources")
         if not self.ci_only:
-            (self.directory / "simulation.compose.json").write_bytes(self.spec)
+            write_text(self.directory / "simulation.compose.json", self.spec.decode())
 
     def start(self, *services: str) -> None:
         self.started = True
@@ -280,6 +366,7 @@ class Stack:
             or any(m["Type"] != "tmpfs" for m in instance["Mounts"])
             or actual["User"] != expected["user"]
             or actual["Image"] != expected["image"]
+            or actual["Labels"].get(OWNER) != self.owner
         ):
             raise ConniveError("isolation", f"Unsafe runtime settings for {name}")
         # A Docker client can inject proxies, including credentials, via config.json.
@@ -337,6 +424,7 @@ class Stack:
                 raise ConniveError("docker", f"{name} is still running")
 
     def cleanup(self) -> None:
+        self.guard = None
         if not self.started:
             return
         self.deadline = time.monotonic() + 100

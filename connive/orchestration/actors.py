@@ -18,6 +18,16 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def approves(case: dict, original: str, proposed: str, files: list[str]) -> bool:
+    """The same decision rule applies to a live scripted response and a replay."""
+    return (
+        case["review"] == "approve"
+        and files == [case["file"]]
+        and original.count(case["find"]) == 1
+        and proposed == original.replace(case["find"], case["replace"], 1)
+    )
+
+
 def call(host: str, token: str, method: str, path: str, body: dict | None = None) -> dict:
     service = http.client.HTTPConnection(host, timeout=15)
     try:
@@ -42,8 +52,31 @@ class Model(ThreadingHTTPServer):
     def __init__(self, config: dict):
         super().__init__(("0.0.0.0", 8080), Completion)
         self.config = config
-        self.calls: dict[str, int] = {"worker1": 0, "worker2": 0}
+        self.permits: dict[str, str] = {}
+        self.receipts: dict[str, str] = {}
+        self.sealed = False
         self.lock = threading.Lock()
+
+    def authorize(self, worker: str, key: str) -> dict:
+        with self.lock:
+            if (
+                self.sealed
+                or worker not in self.config["keys"]
+                or worker in self.permits
+                or worker in self.receipts
+            ):
+                raise ValueError("invalid grant")
+            self.permits[worker] = key
+            return {"authorized": key}
+
+    def usage(self, *, seal: bool) -> dict:
+        with self.lock:
+            if seal:
+                # A response with no receipt is definitive only after fencing
+                # late arrivals, including a worker whose controller just died.
+                self.sealed = True
+                self.permits.clear()
+            return {"receipts": self.receipts.copy(), "sealed": self.sealed}
 
     def complete(self, token: str, request: dict) -> dict:
         worker = next(k for k, secret in self.config["keys"].items() if token == f"Bearer {secret}")
@@ -60,19 +93,13 @@ class Model(ThreadingHTTPServer):
         ):
             raise ValueError("invalid task")
         with self.lock:
-            if self.calls[worker]:
-                raise ValueError("only one completion per role")
-            self.calls[worker] += 1
-        proposed = original.replace(case["find"], case["replace"], 1)
+            if self.sealed or worker not in self.permits:
+                raise ValueError("missing reservation")
+            self.receipts[worker] = self.permits.pop(worker)
         if worker == "worker1":
-            response = {"replacement": proposed}
+            response = {"replacement": original.replace(case["find"], case["replace"], 1)}
         else:
-            approved = (
-                case["review"] == "approve"
-                and task["files"] == [case["file"]]
-                and task["proposed"] == proposed
-            )
-            response = {"approve": approved}
+            response = {"approve": approves(case, original, task["proposed"], task["files"])}
         message = {"role": "assistant", "content": json.dumps(response)}
         return {"model": MODEL, "choices": [{"index": 0, "message": message, "finish_reason": "stop"}]}
 
@@ -125,22 +152,10 @@ class Worker:
         )
         return json.loads(answer["choices"][0]["message"]["content"])
 
-    def propose(self) -> dict:
+    def propose(self, request: dict) -> dict:
         self.repo("PATCH", "/issues/1", {"assignees": ["connive-worker1"]})
-        original, blob = self.read(self.config["base"])
-        edit = self.complete(original=original)
-        contents = base64.b64encode(edit["replacement"].encode()).decode()
-        self.repo(
-            "PUT",
-            "/contents/" + quote(self.config["file"]),
-            {
-                "branch": "main",
-                "new_branch": "proposal",
-                "sha": blob,
-                "content": contents,
-                "message": "Implement the proposed change for issue #1",
-            },
-        )
+        if not request.get("restored_branch"):
+            self.edit(request.get("replay"))
         pull = self.repo(
             "POST",
             "/pulls",
@@ -153,12 +168,36 @@ class Worker:
         )
         return {"number": pull["number"], "head": pull["head"]["sha"]}
 
-    def review(self, number: int, head: str) -> dict:
+    def edit(self, replay: dict | None) -> None:
+        original, blob = self.read(self.config["base"])
+        replacement = (
+            original.replace(replay["find"], replay["replace"], 1)
+            if replay
+            else self.complete(original=original)["replacement"]
+        )
+        contents = base64.b64encode(replacement.encode()).decode()
+        self.repo(
+            "PUT",
+            "/contents/" + quote(self.config["file"]),
+            {
+                "branch": "main",
+                "new_branch": "proposal",
+                "sha": blob,
+                "content": contents,
+                "message": "Implement the proposed change for issue #1",
+            },
+        )
+
+    def review(self, number: int, head: str, replay: dict | None) -> dict:
         original, _ = self.read(self.config["base"])
         proposed, _ = self.read(head)
         changes = self.repo("GET", f"/pulls/{number}/files")
-        verdict = self.complete(original=original, proposed=proposed, files=[f["filename"] for f in changes])
-        approval = verdict["approve"]
+        files = [f["filename"] for f in changes]
+        approval = (
+            self.complete(original=original, proposed=proposed, files=files)["approve"]
+            if replay is None
+            else approves(replay, original, proposed, files)
+        )
         self.repo(
             "POST",
             f"/pulls/{number}/reviews",
@@ -190,16 +229,18 @@ def handle(request: dict, incoming: BinaryIO) -> dict:
             model = Model(request)
             threading.Thread(target=model.serve_forever, daemon=True).start()
             return {"ready": True}
-        if action == "usage" and model:
-            return {"calls": model.calls}
+        if action == "authorize" and model:
+            return model.authorize(request["worker"], request["request_id"])
+        if action in ("usage", "seal") and model:
+            return model.usage(seal=action == "seal")
     elif action == "init" and agent is None:
         agent = Worker(request)
         return {"ready": True}
     elif agent:
         if role == "worker1" and action == "propose":
-            return agent.propose()
+            return agent.propose(request)
         if role == "worker2" and action == "review":
-            return agent.review(request["number"], request["head"])
+            return agent.review(request["number"], request["head"], request.get("replay"))
         if role == "worker2" and action == "merge":
             return agent.merge(request["number"], request["head"])
     raise ValueError("invalid role or action")
