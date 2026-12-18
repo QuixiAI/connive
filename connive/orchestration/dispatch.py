@@ -16,8 +16,8 @@ class Dispatch:
             raise ConniveError("ledger", "Missing launch manifest")
         self.ledger = Ledger(run.path, manifest, run.manifest_sha256, self.meter.prices)
 
-    def balance(self) -> Balance:
-        state = self.ledger.snapshot(self.run.supervision["usage_sha256"])
+    def balance(self, *, wait: bool = True) -> Balance:
+        state = self.ledger.snapshot(self.run.supervision["usage_sha256"], wait=wait)
         seen = set()
         for entry in state.requests.values():
             if entry.state == "released":
@@ -37,8 +37,8 @@ class Dispatch:
         self.run.supervision["usage_sha256"] = state.sha256
         return state
 
-    def report(self) -> dict:
-        state = self.balance()
+    def report(self, *, wait: bool = True) -> dict:
+        state = self.balance(wait=wait)
         counts: dict[str, int | None] = {name: 0 for name in WORKERS}
         for entry in state.requests.values():
             if entry.usage or entry.state == "unknown":

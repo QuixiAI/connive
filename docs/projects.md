@@ -6,6 +6,7 @@ template, prepare a private checkout and export a replayed patch. The commands
 in this guide never launch Docker, call a model, execute the project's
 verification commands or publish a branch. To run checks and a real internal
 PR with two scripted workers, see [simulated teams](simulated-team.md).
+For progress, costs and a separate replay, see [inspect a run](reporting.md).
 To grade a completed export separately in Docker, follow the
 [independent evaluation guide](evaluation.md).
 
@@ -52,10 +53,13 @@ git -C "$run/_seed" -c user.name=Fixture -c user.email=fixture@example.org \
   -c commit.gpgSign=false -c core.hooksPath=/dev/null \
   commit -qm "Index totals by key" -- examples/query-engine/engine.py
 connive export "$run" --json
-python3 -I examples/query-engine/check.py "$run/replay"
+connive status "$run"
+connive debrief "$run"
+review="$(mktemp -d)/candidate"
+connive reproduce "$run" --checkout "$review"
+python3 -I examples/query-engine/check.py "$review"
 python3 -I examples/query-engine/benchmark.py
-python3 -I examples/query-engine/benchmark.py "$run/replay"
-cat "$run/debrief.md"
+python3 -I examples/query-engine/benchmark.py "$review"
 ```
 
 For another repository, change `config` and replace the fixture steps with
@@ -89,7 +93,7 @@ the operator. Keep it in place while the run is active. Only change files in
 | `prepare.json`, `.seed_git`, `brief_vars.json` | Project pack metadata, local seed location and task variables |
 | `compose.env`, `compose.yaml`, `prompts/`, `shared/` | Generated environment fragment, template and worker instructions for inspection |
 | `_deliver/`, `replay/` | Workflow-free delivery and fresh checkout with the verified patch staged |
-| `delivery.json`, `result.patch`, `debrief.md` | Base, integrated and delivered commits and trees, replay tree, changed paths, SHA-256, patch bytes and standalone reproduction instructions |
+| `delivery.json`, `result.patch`, `debrief.md` | Base, integrated and delivered commits and trees, replay tree, changed paths, SHA-256, patch bytes, launch policy and standalone reproduction instructions |
 
 Only [scripted team runs](supervision.md) add `scenario.json` and a
 `usage.jsonl` journal. They also record the team and actual Compose profile

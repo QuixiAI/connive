@@ -22,6 +22,18 @@ IDENTITY = (
 )
 
 
+def comparison_text(comparison: dict) -> str:
+    target = comparison["target_ratio"]
+    ratio = f"{comparison['ratio']:.6g}"
+    # Preserve the exact decision when display rounding crosses the threshold.
+    if (float(ratio) >= target) != comparison["target_met"]:
+        ratio = f"≥{target}" if comparison["target_met"] else f"<{target}"
+    return (
+        f"{comparison['metric']}  {comparison['baseline']} → {comparison['candidate']} "
+        f"({ratio}× baseline, target {target}×)"
+    )
+
+
 def describe(result: dict) -> str:
     lines = [f"Independent evaluation · {result['verdict']}", result["reason"]]
     for key in ("baseline", "candidate"):
@@ -38,15 +50,7 @@ def describe(result: dict) -> str:
                 detail += f" · {count}/{len(samples)} benchmark samples"
             lines.append(detail)
     if result.get("comparison"):
-        c = result["comparison"]
-        target = c["target_ratio"]
-        ratio = f"{c['ratio']:.6g}"
-        # Preserve the exact decision when display rounding crosses the threshold.
-        if (float(ratio) >= target) != c["target_met"]:
-            ratio = f"≥{target}" if c["target_met"] else f"<{target}"
-        lines.append(
-            f"{c['metric']}  {c['baseline']} → {c['candidate']} ({ratio}× baseline, target {target}×)"
-        )
+        lines.append(comparison_text(result["comparison"]))
     return "\n".join(lines)
 
 

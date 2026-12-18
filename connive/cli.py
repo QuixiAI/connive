@@ -5,9 +5,10 @@ import json
 import signal
 import sys
 from pathlib import Path
+from typing import Never
 
 from . import __version__
-from .config import DEFAULT_CONFIG, load_project
+from .config import DEFAULT_CONFIG, contains_credential, load_project
 from .delivery import export_run
 from .errors import ConniveError
 from .evaluation.report import describe
@@ -15,13 +16,38 @@ from .evaluation.service import evaluate_run
 from .evaluation.suite import DEFAULT_TIMEOUT, Options
 from .evaluation.verdict import EXIT_CODES
 from .preflight import Plan, plan_project
+from .reporting.paths import locate
+from .reporting.presentation import render, replay_result
+from .reporting.reproduce import reproduce
+from .reporting.summary import inspect_run
 from .runner import control, resume_team, simulate
 from .runs import prepare
 
 
-def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(
-        prog="connive", description="Plan a coding team and replay a local patch offline."
+def _json_error(error: ConniveError, *, interrupted: bool = False) -> None:
+    print(
+        json.dumps(
+            {
+                "status": "interrupted" if interrupted else "failed",
+                "checks": [{"name": error.check, "status": "failed", "detail": str(error)}],
+            }
+        )
+    )
+
+
+def parser(*, json_errors: bool = False) -> argparse.ArgumentParser:
+    class CommandParser(argparse.ArgumentParser):
+        def error(self, message: str) -> Never:
+            # argparse diagnostics may echo arbitrary input, including pasted keys.
+            hint = f"Invalid arguments. See {self.prog} --help"
+            if json_errors:
+                _json_error(ConniveError("configuration", hint))
+                self.exit(2)
+            super().error(hint if contains_credential(message) else message)
+
+    root = CommandParser(
+        prog="connive",
+        description="Plan, run, inspect and reproduce a local engineering job without inference.",
     )
     root.add_argument("--version", action="version", version=f"connive {__version__}")
     sub = root.add_subparsers(dest="command", required=True)
@@ -59,6 +85,19 @@ def parser() -> argparse.ArgumentParser:
     export.add_argument("run_dir", type=Path)
     evaluate = sub.add_parser("evaluate", help="Check an exported patch against a trusted baseline offline")
     evaluate.add_argument("run_dir", type=Path)
+    status = sub.add_parser("status", help="Inspect a running or finished job without changing it")
+    debrief = sub.add_parser("debrief", help="Explain the outcome, evidence, costs and reproduction steps")
+    replay = sub.add_parser(
+        "reproduce", help="Apply a local patch to a fresh pinned base and compare Git trees"
+    )
+    for command in (status, debrief, replay):
+        command.add_argument("reference", metavar="RUN", help="Run directory or full 32-character run ID")
+        command.add_argument(
+            "--runs-dir", type=Path, help="Parent of run directories for ID lookup (default ./runs)"
+        )
+    replay.add_argument("--checkout", type=Path, help="Keep the verified replay in this new directory")
+    output = debrief.add_mutually_exclusive_group()
+    output.add_argument("--markdown", action="store_true", help="Print a Markdown report to standard output")
     run.add_argument(
         "--evaluate", action="store_true", help="Measure a baseline and independently score the replay"
     )
@@ -74,8 +113,8 @@ def parser() -> argparse.ArgumentParser:
             metavar="SECONDS",
             help=f"Separate allowance for each measurement phase (default {DEFAULT_TIMEOUT})",
         )
-    for command in (plan, prep, run, export, evaluate, pause, stop, resume):
-        command.add_argument(
+    for target in (plan, prep, run, export, evaluate, pause, stop, resume, status, replay, output):
+        target.add_argument(
             "--json", action="store_true", help="Write one JSON document, including on failure"
         )
     return root
@@ -146,13 +185,15 @@ def show_usage(usage: dict) -> None:
 
 
 def show_result(result: dict) -> None:
+    if "run_id" in result:
+        print(f"Run ID       {result['run_id']}")
     if result["status"] in {"pause_requested", "stop_requested", "paused", "budget_exhausted", "stopped"}:
         print(f"Team · {result['status']} · {result['run_dir']}")
         if "detail" in result:
             print(result["detail"])
         if "usage" in result:
             show_usage(result["usage"])
-        print("See state.json and events.jsonl for the latest state.")
+        print("Use connive status with this run directory to inspect the latest state.")
         return
     if "team" in result:
         pr = result["team"]["pull_request"]
@@ -170,7 +211,7 @@ def show_result(result: dict) -> None:
     print(f"Team commit  {result['team_head']}\nDelivered    {result['delivered_head']}")
     print(f"Replay tree  {result['replay_tree']} (verified)")
     print(f"result.patch  {result['patch_bytes']} bytes\nFiles changed {len(result['changed_files'])}")
-    print(f"SHA-256      {result['patch_sha256']}\nSee debrief.md for reproduction commands.")
+    print(f"SHA-256      {result['patch_sha256']}\nRun connive debrief . from the run directory for details.")
 
 
 def _interrupt(signum: int, frame: object) -> None:
@@ -185,11 +226,25 @@ def evaluation_options(args: argparse.Namespace) -> Options:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    args = parser(json_errors="--json" in argv).parse_args(argv)
     previous = signal.signal(signal.SIGTERM, _interrupt)
     try:
         if args.command == "init":
             initialize(args.path)
+        elif args.command in ("status", "debrief", "reproduce"):
+            root = locate(args.reference, args.runs_dir)
+            if args.command == "reproduce":
+                result = reproduce(root, args.checkout)
+                print(json.dumps(result, indent=2) if args.json else replay_result(result))
+            else:
+                report = inspect_run(root, detailed=args.command == "debrief")
+                print(
+                    json.dumps(report, indent=2)
+                    if args.json
+                    else render(report, markdown=getattr(args, "markdown", False))
+                )
+                return 1 if report["evidence_errors"] else 0
         elif args.command == "plan":
             plan = plan_project(load_project(args.config))
             if args.json:
@@ -245,14 +300,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         signal.signal(signal.SIGTERM, previous)
     if getattr(args, "json", False):
-        print(
-            json.dumps(
-                {
-                    "status": "interrupted" if code == 130 else "failed",
-                    "checks": [{"name": error.check, "status": "failed", "detail": str(error)}],
-                }
-            )
-        )
+        _json_error(error, interrupted=code == 130)
     else:
         print(f"connive [{error.check}] {error}", file=sys.stderr)
     return code

@@ -1,7 +1,6 @@
 """Operator requests and the original team deadline survive a change of controller."""
 
 import fcntl
-import json
 import os
 import stat
 import time
@@ -12,7 +11,7 @@ from pathlib import Path
 
 from .budget import BudgetHalt
 from .errors import ConniveError
-from .runs import Run, location_digest, read_record, valid_hex, write_record
+from .runs import Run, location_digest, read_events, read_record, valid_hex, write_record
 
 RECOVERABLE = ("team_ready", "running", "paused", "interrupted")
 
@@ -27,47 +26,38 @@ class Intervention(Exception):
 def recovery_state(root: Path) -> dict:
     """Run.record fsyncs an event before replacing state. Finish a torn pair under the run lock."""
     current = read_record(root / "state.json")
-    path = root / "events.jsonl"
-    try:
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 32 * 1024**2:
-            raise ValueError
-        previous = last = start = None
-        fixed: dict = {}
-        with path.open("rb") as events:
-            for line in events:
-                previous, last = last, json.loads(line)
-                if (
-                    not line.endswith(b"\n")
-                    or not isinstance(last, dict)
-                    or last["run_id"] != current["run_id"]
-                ):
-                    raise ValueError
-                if "manifest_sha256" in last and last["manifest_sha256"] != current["manifest_sha256"]:
-                    raise ValueError
-                for key in ("engine_sha256", "suite_sha256", "proposal_head", "team_head", "baseline_sha256"):
-                    if key in fixed and fixed[key] != last.get(key):
-                        raise ValueError
-                    if key in last:
-                        if not valid_hex(last[key], 40, 64):
-                            raise ValueError
-                        fixed[key] = last[key]
-                if last.get("phase") == "clock_started":
-                    if start is not None:
-                        raise ValueError
-                    start = (last["started_at"], last["deadline_at"])
-                if start is not None and (last["started_at"], last["deadline_at"]) != start:
-                    raise ValueError
-        if not last or (current != last and current != previous):
-            raise ValueError
-        if ("started_at" in last or "deadline_at" in last) != (start is not None):
-            raise ValueError
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        raise ConniveError("recovery", "State and event history disagree. Recovery blocked") from None
+    history = read_events(root, current)
+    validate_history(history)
+    last = history[-1]
     if last != current:
         supervised(root, last)
         write_record(root / "state.json", last)
     return last
+
+
+def validate_history(history: list[dict]) -> None:
+    """Require the original engine, identities and deadline across supervised attempts."""
+    try:
+        start = None
+        fixed: dict = {}
+        for event in history:
+            for key in ("engine_sha256", "suite_sha256", "proposal_head", "team_head", "baseline_sha256"):
+                if key in fixed and fixed[key] != event.get(key):
+                    raise ValueError
+                if key in event:
+                    if not valid_hex(event[key], 40, 64):
+                        raise ValueError
+                    fixed[key] = event[key]
+            if event.get("phase") == "clock_started":
+                if start is not None:
+                    raise ValueError
+                start = (event["started_at"], event["deadline_at"])
+            if start is not None and (event["started_at"], event["deadline_at"]) != start:
+                raise ValueError
+        if ("started_at" in history[-1] or "deadline_at" in history[-1]) != (start is not None):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise ConniveError("recovery", "State and event history disagree. Recovery blocked") from None
 
 
 def supervised(root: Path, state: dict) -> tuple[Run, dict]:

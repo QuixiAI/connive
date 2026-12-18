@@ -6,7 +6,7 @@
 
 Build a reliable way to run one job first. Then measure when collaboration pays off, give the operator more control and use the evidence to decide how to staff future jobs. The long-term goal is a research and engineering team that learns across sessions.
 
-**Status — PRs 1–5.** The [offline project CLI](docs/projects.md) implements `init`, `plan`, `prepare` and `export` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The [two-worker runner](docs/simulated-team.md) adds `run --simulate`, with scripted decisions, a private Gitea review, isolated CI and local patch replay. The [independent evaluator](docs/evaluation.md) checks a completed export or measures the baseline before team startup with `--evaluate`. [Supervision](docs/supervision.md) adds shared reservations, simulated billing, pause, stop and recovery under the original deadline. Live model execution and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
+**Status — PRs 1–6.** The [offline project CLI](docs/projects.md) implements `init`, `plan`, `prepare` and `export` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The [two-worker runner](docs/simulated-team.md) adds `run --simulate`, with scripted decisions, a private Gitea review, isolated CI and local patch replay. The [independent evaluator](docs/evaluation.md) checks a completed export or measures the baseline before team startup with `--evaluate`. [Supervision](docs/supervision.md) adds shared reservations, simulated billing, pause, stop and recovery under the original deadline. [Reporting](docs/reporting.md) adds `status`, `debrief` and `reproduce` for local runs. Live model execution and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
 
 ## Release order
 
@@ -43,7 +43,7 @@ python3 -m unittest discover -s tests -v
 
 The offline tests use a local repository in place of Gitea. They cover a scripted optimization, a wrong change and an unchanged tree. The CLI compares delivered and replayed tree IDs. Separate fixture tests check correctness.
 
-**Reproduce PRs 3–5.** With a local Docker engine, download the two pinned images once. The [runner walkthrough](docs/simulated-team.md) explains how to inspect the review, merge and assessment after shutdown. The supervised example pauses after the proposal and resumes the same job.
+**Reproduce PRs 3–6.** With a local Docker engine, download the two pinned images once. The [runner walkthrough](docs/simulated-team.md) explains how to inspect the review, merge and assessment after shutdown. The supervised example pauses after the proposal and resumes the same job.
 
 ```bash
 bash examples/query-engine/pull-images.sh
@@ -53,6 +53,8 @@ python3 -m unittest tests.docker_integration -v
 python3 -m unittest tests.docker_evaluation -v
 python3 -m unittest tests.docker_supervision -v
 ```
+
+Each demo saves a report and reproduces the patch in a new checkout. Follow the [inspection walkthrough](docs/reporting.md) to inspect the private PR, original and replayed tree IDs, independent verdict and budget history.
 
 Use an unmetered local test model or a simulated model endpoint for early integration tests. Defer paid runs until the runner enforces the operator's limits. Repeat the two-worker test with a real model before declaring phase 1 complete.
 
@@ -94,17 +96,16 @@ connive run connive.yaml --simulate scenario.json --run-dir /path/to/team-run --
 connive pause /path/to/team-run
 # After the original process exits with code 8
 connive resume /path/to/team-run
-# Future live runner commands
-connive run connive.yaml
-connive status <run-id>
-connive debrief <run-id>
+connive status /path/to/team-run
+connive debrief /path/to/team-run --json
+connive reproduce /path/to/team-run --checkout /path/to/new-checkout
 ```
 
-`plan` resolves the input commit, shows the limits and permissions, and checks the environment without calling a model. The operator selects a model and credentials through a local profile. The run records the resolved model and settings, never the secret. Planning can show a requested limit before the runner supports it. Launch must refuse any limit it cannot enforce.
+`plan` resolves the input commit, shows the limits and permissions, and checks the environment without calling a model. The project CLI currently requires `--simulate` for team runs. The proposed live runner will select a model and credentials through a local profile. The run records the resolved model and settings, never the secret. Planning can show a requested limit before the runner supports it. Launch must refuse any limit it cannot enforce.
 
-One worker profiles the hot path and tries a cheaper join order. The other explores caching and tests edge cases. The workers choose their own tasks, review each other's changes and post what they learn. If caching returns stale data, the team records the failing case so the next worker can avoid repeating the mistake.
+In a future live run, one worker profiles the hot path and tries a cheaper join order. The other explores caching and tests edge cases. The workers choose their own tasks, review each other's changes and post what they learn. If caching returns stale data, the team records the failing case so the next worker can avoid repeating the mistake.
 
-Here is an illustrative `connive debrief` for a successful run.
+A future live debrief might summarize a successful run like this. The current [scripted walkthrough](docs/reporting.md) reports actual model spend of USD 0 and labels simulated usage separately.
 
 ```text
 Outcome          Verified success
@@ -137,13 +138,14 @@ These capabilities live in different task configurations. For example, the softw
 
 Start on a dedicated Linux host with Docker Compose, Git and local storage. Keep the inherited `core/`, `skills/` and `tasks/` usable. Put a small Python control layer under `connive/`. Keep configuration and preflight separate from the runner so contributors can test them without a model or a running team.
 
-| Proposed code under `connive/` | Responsibility |
+| Code under `connive/` | Responsibility |
 |---|---|
 | `cli.py`, `config.py`, `preflight.py` | Resolve one plan from the input and local profile, validate it and show effective permissions |
 | `runner.py`, `orchestration/` | Drive project lifecycle hooks, services, worker scheduling and supervision |
 | `runs.py`, `supervision.py`, `budget.py`, `meter.py` | Persist run state and decisions, supervise the team and reconcile reservations with usage |
 | `delivery.py`, `evaluation/` | Produce the patch, replay it and measure correctness and performance |
-| `reporting/`, then `experiments/` | Explain one result, then compare runs using the same records |
+| `reporting/` | Inspect a single job, explain the result and reproduce the patch |
+| `experiments/` (planned) | Compare runs using the same records |
 
 ```mermaid
 flowchart TD
@@ -169,7 +171,7 @@ flowchart TD
 
 ### The run record
 
-Give every new job its own directory, including jobs that fail before a worker starts. Recovery continues in that directory. The CLI, experiments and eventual dashboard should read the same records. The [offline run layout](docs/projects.md#run-records) includes delivery evidence in `delivery.json`. Simulations add `scenario.json`, `usage.jsonl`, `simulation.compose.json` and `team.json` as the run proceeds. These preserve the scripted input, reservations, receipts, PR, review, checks and teardown result. Evaluated runs record `baseline.json` when measured, `evaluation.json` and individual assessments under `evaluations/`. The target layout below also includes future experiment checkpoints.
+Give every new job its own directory, including jobs that fail before a worker starts. Recovery continues in that directory. The CLI, experiments and eventual dashboard should read the same records. The [offline run layout](docs/projects.md#run-records) includes delivery evidence in `delivery.json`. Simulations add `scenario.json`, `usage.jsonl`, `simulation.compose.json` and `team.json` as the run proceeds. These preserve the scripted input, reservations, receipts, PR, review, checks and teardown result. Evaluated runs record `baseline.json` when measured, `evaluation.json` and individual assessments under `evaluations/`. The CLI builds the current debrief from these records even after early failure. Successful exports include a standalone `debrief.md`. The target layout below also includes future experiment checkpoints.
 
 ```text
 runs/<run-id>/
@@ -178,10 +180,11 @@ runs/<run-id>/
 ├── state.json        # Current stage, deadline, worker identities and recovery information
 ├── usage.jsonl       # Reservations, releases, measured usage and cost reconciliation
 ├── baseline.json     # Original checks and benchmark measurements
-├── checkpoints/      # Pinned revisions, elapsed time, cumulative usage and scores
+├── checkpoints/      # Planned revisions, time, usage and scores for experiments
+├── delivery.json     # Base, integrated and delivered commits, patch digest and changed files
 ├── evaluation.json   # Team and delivery SHAs, tree ID, patch digest, checks and verdict
 ├── result.patch      # Portable change against the original base, when available
-└── debrief.md        # Outcome, cost, failed approaches, risks and reproduction steps
+└── debrief.md        # Saved assessment, launch settings, costs and standalone replay steps
 ```
 
 Keep the launch manifest immutable. Append policy changes and their authorizations to the event history. Write state atomically and reconcile it with the ledger and live services on restart. Keep secrets out of the records. Report which artifacts are missing and why if a run ends early.

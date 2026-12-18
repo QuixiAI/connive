@@ -22,7 +22,7 @@ class Options:
     timeout_seconds: int = DEFAULT_TIMEOUT
 
 
-def _pinned_script(repository: Path, base: str, command: str) -> bytes:
+def script_path(command: str) -> str | None:
     """Only script entry points have an unambiguous trusted source on the pinned base."""
     try:
         parts = shlex.split(command)
@@ -36,8 +36,14 @@ def _pinned_script(repository: Path, base: str, command: str) -> bytes:
         or PurePosixPath(parts[1]).is_absolute()
         or ".." in PurePosixPath(parts[1]).parts
     ):
+        return None
+    return str(PurePosixPath(parts[1]))
+
+
+def _pinned_script(repository: Path, base: str, command: str) -> bytes:
+    path = script_path(command)
+    if path is None:
         raise ConniveError("suite", "Use python3 path/to/script.py checks or supply an external --suite")
-    path = str(PurePosixPath(parts[1]))
     entry = git(repository, "ls-tree", "-lz", base, "--", ":(literal)" + path)
     if not entry.startswith((b"100644 blob ", b"100755 blob ")):
         raise ConniveError("suite", "A check is missing or not a regular file at the pinned base")

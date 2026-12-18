@@ -40,10 +40,9 @@ run="$(mktemp -d)/run"
 connive run examples/query-engine/connive.yaml \
   --simulate examples/query-engine/simulation.json \
   --run-dir "$run" --evaluate --json
-python3 -I examples/query-engine/check.py "$run/replay"
-cat "$run/team.json"
-cat "$run/evaluation.json"
-cat "$run/debrief.md"
+connive status "$run"
+connive debrief "$run"
+connive reproduce "$run"
 ```
 
 ## What happens
@@ -81,7 +80,8 @@ cat "$run/debrief.md"
 ID and decision, required statuses, merge commit, CI outcomes and cleanup.
 `events.jsonl` records the ordered transitions and worker counts.
 `delivery.json` records SHA-256 digests of the team report, usage journal and patch.
-The merged Git history remains in `_seed`, so a live server is unnecessary.
+The [debrief](reporting.md) shows the author, reviewer, reviewed commit and
+CI results. The merged Git history remains in `_seed`, so a live server is unnecessary.
 
 ```bash
 git -C "$run/_seed" log --oneline --graph -4

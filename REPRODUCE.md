@@ -66,6 +66,13 @@ at the root to reproduce a local patch with a scripted optimization, or
 `python -m unittest discover -s tests -v` for the integration suite. These
 commands run offline without the benchmark stacks or a model.
 
+Every project demo prints a run directory. Use `connive status "$run"` and
+`connive debrief "$run"` to [inspect that directory](docs/reporting.md).
+`connive reproduce "$run"` verifies a fresh patch replay without Docker or
+the original source checkout. Add `--checkout "$(mktemp -d)/review"` to keep
+the staged result. Use `connive evaluate "$run"` with the original trusted
+checks to measure the candidate again.
+
 For Gitea integration, follow the [two-worker simulation](docs/simulated-team.md).
 With Docker running locally, use `bash examples/query-engine/pull-images.sh`
 once, then `bash examples/query-engine/demo.sh --team` for the demonstration or

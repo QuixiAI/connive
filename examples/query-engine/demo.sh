@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run only the trusted fixture. No existing checkout is a destination for Git writes.
 set -euo pipefail
+umask 077
 if [[ $# -gt 1 || ( $# -eq 1 && $1 != --team && $1 != --supervised ) ]]; then
     echo 'Usage: bash examples/query-engine/demo.sh [--team|--supervised]' >&2
     exit 2
@@ -45,6 +46,7 @@ if [[ ${1:-} == --supervised ]]; then
         echo "Expected a pause (exit 8), got exit $result. Inspect $run/state.json." >&2
         exit 1
     fi
+    connive status "$run"
     connive resume "$run"
 elif [[ ${1:-} == --team ]]; then
     connive run "$config" --simulate "$fixture/simulation.json" --run-dir "$run" --evaluate
@@ -55,13 +57,19 @@ else
     connive export "$run"
 fi
 
-# Check the result from outside the team repository, with the same fixed workload.
-python3 -I "$fixture/check.py" "$run/replay"
+# Inspect the durable evidence after the controller exits. Keep a new replay
+# outside the run and check it with the original, trusted workload.
+connive status "$run"
+connive debrief "$run" --markdown > "$demo/report.md"
+connive reproduce "$run" --checkout "$demo/reproduced"
+python3 -I "$fixture/check.py" "$demo/reproduced"
 if [[ $# -eq 0 ]]; then
     echo "Baseline"
     python3 -I "$fixture/benchmark.py" "$source_repo"
     echo "Replayed optimization"
-    python3 -I "$fixture/benchmark.py" "$run/replay"
+    python3 -I "$fixture/benchmark.py" "$demo/reproduced"
 fi
 test -z "$(fixture_git -C "$source_repo" status --porcelain)"
+echo "Run directory: $run"
+echo "Run report: $demo/report.md"
 echo "Reproduction instructions: $run/debrief.md"

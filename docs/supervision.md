@@ -23,10 +23,13 @@ the team shuts down, it resumes from the saved proposal and completes review,
 CI, local export and independent assessment. The first request accounts for
 900 simulated tokens. The final total should be 1,600 with no open reservations.
 
-Set `run` to the printed run directory. These checks use only its local records.
+Set `run` to the printed run directory. [Inspect the job](reporting.md) while
+the controller is running or after cleanup. These checks use only local records.
 
 ```bash
 run=/path/to/connive-query.XXXXXXXX/run
+connive status "$run"
+connive debrief "$run" --json
 python3 -I - "$run" <<'PY'
 import hashlib, json, sys
 from pathlib import Path

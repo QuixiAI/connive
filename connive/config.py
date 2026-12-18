@@ -251,6 +251,24 @@ def load_project(path: Path) -> Project:
     if "://" in repo or re.match(r"^[^/]+:", repo):
         raise ConniveError("repository", "repository must be a local Git working tree")
     location = _text(str((path.absolute().parent / repo).resolve()), "repository")
+    return _project(location, data)
+
+
+def recorded_project(manifest: dict) -> Project:
+    """Read only the public project fields without resolving the original checkout."""
+    repository = _text(manifest["repository"], "repository")
+    if not Path(repository).is_absolute():
+        raise ConniveError("evidence", "Expected an absolute local repository path in the manifest")
+    limits = dict(manifest["limits"])
+    duration = limits.pop("duration_seconds")
+    verification = {k: v for k, v in manifest["verification"].items() if v is not None}
+    project = _project(repository, {**manifest, "limits": limits, "verification": verification})
+    if project.limits.duration_seconds != duration:
+        raise ConniveError("evidence", "Inconsistent duration in the manifest")
+    return project
+
+
+def _project(location: str, data: dict) -> Project:
     revision = _text(data.get("revision", "HEAD"), "revision")
     return Project(
         location,

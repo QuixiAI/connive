@@ -9,6 +9,7 @@ from .config import contains_credential, contains_secret_literal
 from .errors import ConniveError
 from .orchestration.dispatch import Dispatch
 from .preflight import WORKFLOW, invoke_pack
+from .reporting.presentation import export_summary
 from .repository import changed_files, commit, git, inspect_source, stage_commit, tree_id
 from .runs import Run, digest, locked, read_record, valid_hex, write_record
 
@@ -22,6 +23,8 @@ class Preparation:
     seed_sha: str
     seed_tree: str
     metadata: dict
+    manifest: dict
+    team: dict | None
 
     @classmethod
     def read(cls, run: Run) -> "Preparation":
@@ -35,6 +38,7 @@ class Preparation:
             or not valid_hex(manifest.get("prepare_sha256"), 64)
         ):
             raise ConniveError("run", "Invalid or unsupported project manifest")
+        team = None
         if "simulation" in manifest:
             if not run.team_sha256 or not run.team_head:
                 raise ConniveError("run", "Missing verified team integration")
@@ -64,6 +68,8 @@ class Preparation:
             seed_sha=manifest["seed_sha"],
             seed_tree=manifest["seed_tree"],
             metadata=meta,
+            manifest=manifest,
+            team=team,
         )
 
 
@@ -277,7 +283,8 @@ def export_run(directory: Path) -> dict:
             team_tree = freeze(run, prepared, scratch)
             result = verify_delivery(run, prepared, team_tree, scratch)
             write_record(scratch / "delivery.json", result)
-            (scratch / "debrief.md").write_text(debrief(result), encoding="utf-8")
+            notes = debrief(result) + export_summary(prepared.manifest, prepared.team, result)
+            (scratch / "debrief.md").write_text(notes, encoding="utf-8")
             # Publish the verified patch last. A handled interruption rolls back
             # only the artifacts this operation moved out of its private workspace.
             moved = []

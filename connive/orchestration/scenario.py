@@ -9,14 +9,9 @@ from ..config import Project, contains_credential, contains_secret_literal
 from ..delivery import check_paths
 from ..errors import ConniveError
 from ..repository import git
+from ..runs import unique_fields
 
 MAX_BYTES = 256 * 1024
-
-
-def unique_fields(pairs: list[tuple[str, object]]) -> dict:
-    if len(dict(pairs)) != len(pairs):
-        raise ValueError
-    return dict(pairs)
 
 
 @dataclass(frozen=True)

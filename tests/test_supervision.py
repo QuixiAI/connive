@@ -1,5 +1,6 @@
 """No Docker required. All CLI failures below must precede any engine request."""
 
+import fcntl
 import hashlib
 import json
 import os
@@ -77,6 +78,11 @@ class SupervisionTests(EvaluationProject):
         self.assertEqual(result["status"], "budget_exhausted")
         self.assertEqual(result["reason"], "tokens")
         self.assertEqual(result["usage"]["accounting"]["requests"], 0)
+        detail = self.command("debrief", self.run_dir)
+        self.assertEqual(detail["outcome"], "budget_exhausted")
+        self.assertIn("token limit", detail["reason"])
+        self.assertEqual(detail["team"]["cleanup"], "not_started")
+        self.assertIsNone(detail["team"]["started_at"])
         self.assertEqual(self.record("team")["cleanup"], "not_started")
         self.assertFalse((self.run_dir / "simulation.compose.json").exists())
         self.assertFalse(self.record("team")["workers"])
@@ -92,6 +98,9 @@ class SupervisionTests(EvaluationProject):
         result = self.command(*self.arguments, status=8)
         self.assertEqual(result["status"], "paused")
         self.assertFalse(result["usage"]["accounting"]["prices_available"])
+        status = self.command("status", self.run_dir)
+        self.assertEqual(status["check"], "prices")
+        self.assertIn("stop", status["next_step"])
         manifest = self.record("manifest")
         self.usage.unlink()
         self.assertEqual(self.command("resume", self.run_dir, status=8)["reason"], "prices")
@@ -139,7 +148,11 @@ class SupervisionTests(EvaluationProject):
         run = self.supervise()
         with locked(self.run_dir):
             self.assertEqual(self.command("pause", self.run_dir)["status"], "pause_requested")
+            status = self.command("status", self.run_dir)
+            self.assertTrue(status["busy"])
+            self.assertEqual(status["pending_action"], "pause")
             self.assertEqual(self.command("stop", self.run_dir)["status"], "stop_requested")
+            self.assertEqual(self.command("debrief", self.run_dir)["pending_action"], "stop")
             self.assertEqual(self.command("pause", self.run_dir)["status"], "stop_requested")
             self.command("resume", self.run_dir, status=1)
             self.assertEqual(Controls(run).pending(), "stop")
@@ -149,6 +162,19 @@ class SupervisionTests(EvaluationProject):
         self.assertEqual(self.command("stop", self.run_dir)["status"], "stopped")
         self.command("resume", self.run_dir, status=1)
         self.assertFalse((self.run_dir / "result.patch").exists())
+
+    def test_reporting_reads_a_read_only_journal_without_waiting_on_a_writer(self):
+        self.supervise()
+        path = self.run_dir / "usage.jsonl"
+        original = path.read_bytes()
+        path.chmod(0o400)
+        self.assertEqual(self.command("status", self.run_dir)["usage"]["accounting"]["requests"], 0)
+        with path.open("rb") as journal:
+            fcntl.flock(journal, fcntl.LOCK_EX)
+            blocked = self.cli("status", self.run_dir, "--json", timeout=5, status=1)
+            self.assertIn("busy", json.loads(blocked.stdout)["evidence_errors"][0])
+        self.assertEqual(self.command("debrief", self.run_dir)["outcome"], "team_ready")
+        self.assertEqual(path.read_bytes(), original)
 
     def test_stop_during_a_budget_halt_is_honored(self):
         control = Controls(self.supervise())
@@ -202,6 +228,7 @@ class SupervisionTests(EvaluationProject):
         self.supervise()
         copy = self.root / "copy"
         shutil.copytree(self.run_dir, copy)
+        self.assertIn("original run directory", self.command("status", copy)["next_step"])
         for action in ("stop", "pause", "resume"):
             detail = self.command(action, copy, status=1)["checks"][0]["detail"]
             self.assertIn("original run directory", detail)
@@ -253,6 +280,9 @@ class SupervisionTests(EvaluationProject):
         run.supervision.update(started_at=start.isoformat(), deadline_at=end.isoformat(), attempt=1)
         run.record("running", phase="clock_started")
         run.record("paused", stage="running")
+        status = self.command("status", self.run_dir)
+        self.assertEqual(status["team"]["remaining_seconds"], 0)
+        self.assertIn("stop", status["next_step"])
         result = self.command("resume", self.run_dir, status=1)
         self.assertEqual(result["checks"][0]["name"], "deadline")
         self.assertEqual(self.record("state")["deadline_at"], end.isoformat())
@@ -269,6 +299,10 @@ class SupervisionTests(EvaluationProject):
         run.record("running", phase="clock_started")
         current = self.record("state")
         write_record(self.run_dir / "state.json", old)
+        stale = self.command("status", self.run_dir, status=1)
+        self.assertIsNone(stale["verdict"])
+        self.assertTrue(stale["evidence_errors"])
+        self.assertEqual(self.record("state"), old)
         self.assertEqual(recovery_state(self.run_dir), current)
         self.assertEqual(self.record("state"), current)
         write_record(

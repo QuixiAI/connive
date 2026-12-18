@@ -26,7 +26,7 @@ git -C "$run/_seed" -c user.name=Fixture -c user.email=fixture@example.org \
   commit -qm "Index totals by key" -- examples/query-engine/engine.py
 connive export "$run"
 connive evaluate "$run" --json
-cat "$run/debrief.md"
+connive debrief "$run"
 ```
 
 For an existing export, the last two commands are enough. The evaluator reads
@@ -133,7 +133,11 @@ Git blob IDs and executable modes before starting the script.
 | `evaluation.json` | Latest assessment, commit and tree IDs, patch digest, evidence, ratio and verdict |
 | `evaluations/<assessment-id>.json` | Individual assessment retained across repeat invocations |
 | `events.jsonl` and `state.json` | Progress, delivery status and evidence digests |
-| `debrief.md` | Verdict, measurements and patch replay instructions |
+| `debrief.md` | Saved assessment summary, launch settings and standalone replay instructions |
+
+Use [`connive debrief "$run"`](reporting.md) for the current outcome, including
+an unfinished assessment. `connive reproduce "$run"` checks only patch replay.
+It creates no assessment and never runs the candidate.
 
 Re-evaluating a run checks the delivery again, reuses its pinned baseline
 and measures the candidate again. Supply the same suite and timeout. Changing

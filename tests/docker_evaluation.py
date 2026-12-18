@@ -40,6 +40,13 @@ class DockerEvaluationTests(EvaluationProject):
         self.assertEqual(state["status"], "delivered")
         self.assertEqual(state["verdict"], report["verdict"])
         self.assertEqual(state, self.history()[-1])
+        detail = self.cli("debrief", self.run_dir, "--json")
+        self.assertNotIn("private-canary", detail.stdout)
+        summary = json.loads(detail.stdout)
+        self.assertEqual(summary["outcome"], report["verdict"])
+        self.assertEqual(summary["evaluation"]["assessment_id"], report["assessment_id"])
+        self.assertEqual(summary["evaluation"]["comparison"], report["comparison"])
+        self.assertEqual(self.record("state"), state)
         for name in ("delivery", "baseline", "evaluation"):
             path = self.run_dir / f"{name}.json"
             if path.exists():
@@ -86,6 +93,11 @@ class DockerEvaluationTests(EvaluationProject):
         self.assertTrue(report["replay_verified"])
         self.assertEqual(report["patch_sha256"], self.record("delivery")["patch_sha256"])
         self.assertIn("failed", (self.run_dir / "debrief.md").read_text())
+        detail = json.loads(self.cli("debrief", self.run_dir, "--json").stdout)
+        self.assertEqual(detail["evaluation"]["candidate"]["failed"][0]["check"], 1)
+        self.assertIn("Do not adopt", " ".join(detail["risks"]))
+        self.assertEqual(detail["status"], "delivered")
+        self.assertEqual(detail["verdict"], "failed")
 
     def test_external_suite_is_separate_and_target_miss_is_preserved(self):
         self.optimized()
@@ -113,6 +125,10 @@ class DockerEvaluationTests(EvaluationProject):
         self.assertEqual(data["baseline"]["policy"]["source"], "external")
         self.assertEqual(len(data["candidate"]["benchmark"]["samples"]), 3)
         self.assertFalse((self.run_dir / "_deliver/poison").exists())
+        text = self.cli("debrief", self.run_dir, "--markdown").stdout
+        self.assertIn("Missed target", text)
+        self.assertIn("--suite /path/to/original-suite", text)
+        self.assertNotIn(str(self.suite), text)
         bench.write_text("print('changed')\n")
         second = self.evaluate("--suite", self.suite, status=5)
         self.assertEqual(second["error"], "baseline")
@@ -121,6 +137,7 @@ class DockerEvaluationTests(EvaluationProject):
         path.write_bytes(path.read_bytes() + b" ")
         tampered = self.cli("evaluate", self.run_dir, "--suite", self.suite, "--json", status=5)
         self.assertIn("changed baseline.json", json.loads(tampered.stdout)["reason"])
+        self.assertIsNone(json.loads(self.cli("debrief", self.run_dir, "--json", status=1).stdout)["verdict"])
 
     def test_missing_candidate_measurements_cannot_pass(self):
         self.optimized()
@@ -171,6 +188,12 @@ class DockerEvaluationTests(EvaluationProject):
         self.assertEqual(report["verdict"], "unverified")
         self.assertEqual(self.record("baseline")["tests"][0]["exit_code"], 19)
         self.assertEqual(self.record("state")["status"], "failed")
+        summary = json.loads(self.cli("debrief", self.run_dir, "--json").stdout)
+        self.assertEqual(summary["outcome"], "failed")
+        self.assertEqual(summary["verdict"], "unverified")
+        self.assertEqual(summary["evaluation"]["baseline"]["failed"], [{"check": 1, "exit_code": 19}])
+        self.assertEqual(summary["team"]["workers"], [])
+        self.assertIsNone(summary["delivery"])
         for name in ("team.json", "delivery.json", "result.patch", "simulation.compose.json"):
             self.assertFalse((self.run_dir / name).exists())
         self.cli("export", self.run_dir, status=1)
@@ -220,4 +243,7 @@ class DockerEvaluationTests(EvaluationProject):
         self.assertFalse(subprocess.check_output(query).strip())
         self.assertFalse((self.run_dir / "evaluation.json").exists())
         self.assertTrue((self.run_dir / "result.patch").exists())
+        summary = json.loads(self.cli("status", self.run_dir, "--json").stdout)
+        self.assertEqual(summary["outcome"], "interrupted")
+        self.assertIsNone(summary["verdict"])
         self.assertEqual(self.evaluate("--suite", self.run_dir, status=5)["error"], "suite")

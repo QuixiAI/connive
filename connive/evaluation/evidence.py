@@ -4,7 +4,7 @@ import shutil
 import stat
 from pathlib import Path
 
-from ..delivery import Preparation, replay_patch
+from ..delivery import Preparation, check_patch, check_paths, replay_patch
 from ..errors import ConniveError
 from ..preflight import WORKFLOW
 from ..repository import changed_files, commit, git, inspect_source, tree_id
@@ -19,7 +19,7 @@ def completed(root: Path) -> tuple[Run, dict]:
         or not valid_hex(state.get("delivered_head"), 40, 64)
         or not valid_hex(state.get("team_head"), 40, 64)
     ):
-        raise ConniveError("run", "Evaluate a completed local export with intact state.json")
+        raise ConniveError("run", "Use a completed local export with intact state.json")
     return Run.from_state(root, state), state
 
 
@@ -78,10 +78,10 @@ def _check_checkout(repo: Path, head: str, tree: str) -> None:
         raise ConniveError("evidence", f"Unexpected working files or edits in {repo.name}")
 
 
-def check_delivery(run: Run, state: dict) -> dict:
+def delivery_record(run: Run, state: dict) -> dict:
+    """Bind the portable patch to its manifest and journal without invoking Git."""
     prepared = Preparation.read(run)
     delivery = read_record(run.path / "delivery.json", state["delivery_sha256"])
-    checkout = run.path / "_deliver"
     patch = run.path / "result.patch"
     head = state["delivered_head"]
     tree = delivery.get("delivered_tree")
@@ -96,48 +96,71 @@ def check_delivery(run: Run, state: dict) -> dict:
         or delivery.get("team_sha256") != run.team_sha256
         or delivery.get("usage_sha256") != run.supervision.get("usage_sha256")
         or delivery.get("delivered_head") != head
+        or not valid_hex(head, 40, 64)
+        or not valid_hex(delivery.get("team_tree"), len(head))
         or not valid_hex(tree, len(head))
         or tree != delivery.get("replay_tree")
         or (tree == prepared.base_tree) != (state["status"] == "no_changes")
+        or not isinstance(delivery.get("changed_files"), list)
+        or not all(isinstance(name, str) for name in delivery["changed_files"])
+        or bool(delivery["changed_files"]) != (tree != prepared.base_tree)
     ):
         raise ConniveError("evidence", "The delivery metadata disagrees with the frozen run")
+    check_paths(delivery["changed_files"])
     if (
         delivery.get("patch") != "result.patch"
         or not patch.exists()
         or not stat.S_ISREG(patch.lstat().st_mode)
+        or patch.stat().st_nlink != 1
         or patch.stat().st_size != delivery.get("patch_bytes")
+        or bool(delivery["patch_bytes"]) != bool(delivery["changed_files"])
         or digest(patch) != delivery.get("patch_sha256")
     ):
         raise ConniveError("evidence", "Missing or changed result.patch")
+    return delivery
+
+
+def check_delivery(run: Run, state: dict) -> dict:
+    delivery = delivery_record(run, state)
+    checkout = run.path / "_deliver"
+    head, tree = delivery["delivered_head"], delivery["delivered_tree"]
     _check_checkout(checkout, head, tree)
-    _check_checkout(run.path / "replay", prepared.base_sha, tree)
+    _check_checkout(run.path / "replay", delivery["base_sha"], tree)
     if (
         tree_id(checkout, head) != tree
         or commit(checkout, head + "^") != run.team_head
         or tree_id(checkout, head + "^") != delivery.get("team_tree")
         or changed_files(checkout, head + "^", head) != [WORKFLOW]
-        or changed_files(checkout, prepared.base_sha, head) != delivery.get("changed_files")
+        or changed_files(checkout, delivery["base_sha"], head) != delivery.get("changed_files")
     ):
         raise ConniveError("evidence", "The exported Git history differs from the recorded delivery")
     return delivery
 
 
-def replay_checkout(run: Run, delivery: dict, work: Path) -> None:
-    """Feed the hook a fresh _deliver with both the replay's bytes and the exact delivered HEAD."""
+def reproduce_patch(run: Run, delivery: dict, work: Path) -> Path:
+    """Build a detached checkout of the pinned base with the exact delivered changes staged."""
     patch = work / "result.patch"
     shutil.copyfile(run.path / "result.patch", patch)
     if digest(patch) != delivery["patch_sha256"]:
         raise ConniveError("evidence", "The patch changed while it was being copied")
+    check_patch(patch)
     tree = replay_patch(run.path / "base.git", Preparation.read(run), work)
     if tree != delivery["delivered_tree"]:
         raise ConniveError("replay", "An independent patch replay did not reproduce the delivered tree")
+    replay = work / "replay"
+    _check_checkout(replay, delivery["base_sha"], tree)
+    return replay
+
+
+def replay_checkout(run: Run, delivery: dict, work: Path) -> None:
+    """Feed the hook a fresh _deliver with both the replay's bytes and the exact delivered HEAD."""
+    repo = reproduce_patch(run, delivery, work)
     # Import only the verified commit and move detached HEAD without checking
     # out over the replay. The real export and retained replay stay untouched.
-    repo = work / "replay"
     head = delivery["delivered_head"]
     git(repo, "fetch", "-q", "--no-tags", "--no-recurse-submodules", (run.path / "_deliver").as_uri(), head)
-    if tree_id(repo, head) != tree:
+    if tree_id(repo, head) != delivery["delivered_tree"]:
         raise ConniveError("replay", "The imported commit differs from the independent replay")
     git(repo, "update-ref", "--no-deref", "HEAD", head, delivery["base_sha"])
-    _check_checkout(repo, head, tree)
+    _check_checkout(repo, head, delivery["delivered_tree"])
     repo.rename(work / "_deliver")

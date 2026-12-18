@@ -204,12 +204,14 @@ class Ledger:
         make: Callable[[Balance], dict | None] | None = None,
         *,
         checkpoint: str | None = None,
+        wait: bool = True,
     ) -> Balance:
-        flags = os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+        flags = (os.O_RDWR | os.O_APPEND if make else os.O_RDONLY) | os.O_NOFOLLOW | os.O_NONBLOCK
         try:
             fd = os.open(self.path, flags)
-            with os.fdopen(fd, "r+b") as stream:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+            with os.fdopen(fd, "r+b" if make else "rb") as stream:
+                lock = fcntl.LOCK_EX if make else fcntl.LOCK_SH
+                fcntl.flock(fd, lock if wait else lock | fcntl.LOCK_NB)
                 info = os.fstat(fd)
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 8 * 1024**2:
                     raise ValueError
@@ -242,13 +244,15 @@ class Ledger:
                     digest.update(raw)
                 state.sha256 = digest.hexdigest()
                 return state
+        except BlockingIOError:
+            raise ConniveError("ledger", "Usage journal is busy. Retry the command") from None
         except (OSError, ArithmeticError, ValueError, KeyError, TypeError, RecursionError):
             raise ConniveError(
                 "ledger", "Invalid usage.jsonl or conflicting reservation. Dispatch blocked"
             ) from None
 
-    def snapshot(self, checkpoint: str | None = None) -> Balance:
-        return self._transaction(checkpoint=checkpoint)
+    def snapshot(self, checkpoint: str | None = None, *, wait: bool = True) -> Balance:
+        return self._transaction(checkpoint=checkpoint, wait=wait)
 
     def reserve(self, agent: str, bounds: Bounds, *, expect_bill: bool = False) -> str:
         key = uuid4().hex

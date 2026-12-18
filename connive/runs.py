@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import stat
@@ -78,19 +79,75 @@ def write_text(path: Path, text: str) -> None:
         Path(name).unlink(missing_ok=True)
 
 
+def _read_regular(path: Path, limit: int) -> bytes:
+    # Inspect the opened inode. A replaced snapshot, link, or FIFO must
+    # neither redirect an inspection nor leave it waiting for a writer.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
+            raise ValueError
+        raw = stream.read(info.st_size)
+        if len(raw) != info.st_size:
+            raise ValueError
+        return raw
+
+
+def _finite(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError
+    return number
+
+
+def unique_fields(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError
+    return result
+
+
+def _decode(raw: bytes) -> dict:
+    data = json.loads(
+        raw.decode(), object_pairs_hook=unique_fields, parse_float=_finite, parse_constant=_finite
+    )
+    if not isinstance(data, dict):
+        raise TypeError
+    return data
+
+
 def read_record(path: Path, expected: str | None = None) -> dict:
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
-            raise ValueError
-        raw = path.read_bytes()
+        raw = _read_regular(path, 8 * 1024**2)
         if expected is not None and hashlib.sha256(raw).hexdigest() != expected:
             raise ValueError
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            raise TypeError
-        return data
+        return _decode(raw)
     except (OSError, ValueError, TypeError, RecursionError):
         raise ConniveError("run", f"Missing, invalid or changed {path.name}. Use an intact run") from None
+
+
+def read_events(root: Path, current: dict) -> list[dict]:
+    """Read a bounded history without repairing a snapshot or consuming a command."""
+    try:
+        raw = _read_regular(root / "events.jsonl", 32 * 1024**2)
+        if not raw.endswith(b"\n"):
+            raise ValueError
+        events = []
+        for line in raw.splitlines():
+            event = _decode(line)
+            if event["run_id"] != current["run_id"]:
+                raise ValueError
+            if "manifest_sha256" in event and event["manifest_sha256"] != current["manifest_sha256"]:
+                raise ValueError
+            events.append(event)
+        # A writer fsyncs the next event immediately before atomic state replacement.
+        if current not in events[-2:] or events[0].get("status") != "preparing":
+            raise ValueError
+        return events
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        raise ConniveError(
+            "recovery", "State and event history disagree. Check state.json and events.jsonl"
+        ) from None
 
 
 @contextmanager
