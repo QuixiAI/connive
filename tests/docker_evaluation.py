@@ -247,3 +247,40 @@ class DockerEvaluationTests(EvaluationProject):
         self.assertEqual(summary["outcome"], "interrupted")
         self.assertIsNone(summary["verdict"])
         self.assertEqual(self.evaluate("--suite", self.run_dir, status=5)["error"], "suite")
+
+    def test_sigkill_standalone_assessment_reclaims_only_its_own_service(self):
+        self.optimized()
+        (self.suite / "check.py").write_text("import time; time.sleep(30)\n")
+        (self.suite / "benchmark.py").write_text("print('unused')\n")
+        project = self.record("state")["run_id"] + "-evaluation"
+        stack = Stack(project, self.run_dir, ci_only=True)
+        engine = stack.engine()
+        label = "label=com.docker.compose.project=" + stack.name
+        try:
+            with subprocess.Popen(
+                ["connive", "evaluate", str(self.run_dir), "--suite", str(self.suite), "--json"],
+                env=self.env | self.docker_env,
+                cwd=self.root,
+                stdout=subprocess.PIPE,
+            ) as proc:
+                try:
+                    deadline = time.monotonic() + 60
+                    while proc.poll() is None and time.monotonic() < deadline:
+                        if subprocess.check_output(
+                            ["docker", "ps", "-q", "--filter", label, "--filter", "health=healthy"]
+                        ).strip():
+                            break
+                        time.sleep(0.2)
+                    else:
+                        self.fail("Evaluator did not start")
+                finally:
+                    proc.kill()
+                    proc.communicate(timeout=30)
+            self.wait_for_run_lock()
+            self.assertEqual(self.record("state")["engine_sha256"], engine)
+            self.assertTrue(stack.resources())
+            self.assertEqual(self.evaluate()["verdict"], "verified")
+            self.assertFalse(stack.resources())
+        finally:
+            stack.reclaim(engine)
+            stack.cleanup()

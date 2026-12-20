@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .budget import BudgetHalt
 from .errors import ConniveError
+from .meter import team_profile
 from .runs import Run, location_digest, read_events, read_record, valid_hex, write_record
 
 RECOVERABLE = ("team_ready", "running", "paused", "interrupted")
@@ -63,13 +64,13 @@ def validate_history(history: list[dict]) -> None:
 def supervised(root: Path, state: dict) -> tuple[Run, dict]:
     run = Run.from_state(root, state)
     manifest = read_record(root / "manifest.json", run.manifest_sha256)
-    profile = manifest.get("simulation", {})
+    profile = team_profile(manifest)
     if (
         manifest.get("run_id") != run.run_id
         or not isinstance(profile, dict)
         or profile.get("supervision") != 1
-        or profile.get("mode") != "scripted"
-        or profile.get("inference") is not False
+        or profile.get("mode") != ("live" if "live" in manifest else "scripted")
+        or profile.get("inference") is not ("live" in manifest)
         or "meter" not in profile
         or not isinstance(state.get("status"), str)
         or not valid_hex(state.get("usage_sha256"), 64)
@@ -79,7 +80,7 @@ def supervised(root: Path, state: dict) -> tuple[Run, dict]:
         or ("engine_sha256" in state and not valid_hex(state["engine_sha256"], 64))
         or (state.get("cleanup") in ("required", "failed") and not state.get("engine_sha256"))
     ):
-        raise ConniveError("supervision", "Expected a supervised scripted team run")
+        raise ConniveError("supervision", "Expected a supervised team run")
     if profile.get("location_sha256") != location_digest(root):
         raise ConniveError("recovery", "Use the original run directory to control this team")
     return run, manifest
@@ -145,7 +146,7 @@ class Controls:
                 and cleanup_required(state)
             )
             if state.get("run_id") != self.run.run_id or not (resumable(state) or retry_cleanup):
-                raise ConniveError("supervision", "Only an unfinished scripted team can be paused or stopped")
+                raise ConniveError("supervision", "Only an unfinished team can be paused or stopped")
             if self.pending() == "stop":
                 action = "stop"
             write_record(

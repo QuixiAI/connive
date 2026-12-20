@@ -4,19 +4,21 @@
 
 Connive is QuixiAI's open-source harness for teams of coding agents. Workers take
 on tasks, share findings and review changes in a private development environment.
-You can run one worker or a team using Codex, Claude Code, Copilot or Pi.
 
-**Available today** — plan a local project, [run two scripted workers](docs/simulated-team.md),
-[test a shared budget and recover interrupted runs](docs/supervision.md)
-and [independently evaluate the patch](docs/evaluation.md) without inference.
-You can [inspect a run and reproduce its patch](docs/reporting.md) after the team shuts down.
-You can also run
-[ProgramBench](tasks/programbench/README.md) or
-[DeepSWE-Hard](tasks/deepswe/README.md), or explore the
+**Local projects** — The [project CLI](docs/projects.md) can run a
+[live pair](#run-a-live-pair) on one selected file. One worker proposes a
+change and the other reviews it. They use the same Chat Completions model
+with separate prompts and a [shared budget](docs/supervision.md).
+Connive [checks the patch independently](docs/evaluation.md) and keeps it local
+for [inspection and replay](docs/reporting.md).
+
+**Benchmarks** — The [benchmark runners](REPRODUCE.md) support Codex, Claude
+Code, Copilot and Pi. See [ProgramBench](tasks/programbench/README.md),
+[DeepSWE-Hard](tasks/deepswe/README.md) or the
 [example project pack](tasks/software_project_example/README.md).
 
-**In development** — live model execution for the project CLI and repeatable
-team-size experiments. The [roadmap](connive-plan.md) describes the milestones.
+**In development** — native harness sessions for general repository tasks and
+repeatable team-size experiments. The [roadmap](connive-plan.md) describes the milestones.
 
 ## Try it locally
 
@@ -30,6 +32,20 @@ python -m pip install .
 connive --version
 connive plan examples/query-engine/connive.yaml
 connive plan examples/query-engine/connive.yaml --json
+```
+
+Choose a query-engine demo. Each uses a disposable repository.
+
+| Demo | What it exercises | Requirements after installation |
+| --- | --- | --- |
+| [Offline](#offline-demo) | Export and replay a known optimization | Python and Git |
+| [Scripted team](#exercise-the-team-workflow) | Protected Gitea review and isolated CI | Docker Compose |
+| [Supervised team](#pause-and-resume-a-team) | Pause, resume and simulated spending | Docker Compose |
+| [Live pair](#run-a-live-pair) | Model-generated edit, peer review and independent evaluation | Docker Compose and a model server |
+
+### Offline demo
+
+```bash
 bash examples/query-engine/demo.sh
 ```
 
@@ -61,6 +77,42 @@ review, costs, risks and next step, including for interrupted or failed jobs.
 `reproduce` applies the patch to the pinned base and compares Git trees.
 Omit `--checkout` for a disposable replay. The [inspection guide](docs/reporting.md)
 covers run IDs, Markdown, JSON fields and rechecking correctness.
+
+### Run a live pair
+
+Start a local Linux Docker engine with Compose. On ARM, enable amd64
+container support for Mattermost. From the installed checkout, validate
+the [example profile](examples/query-engine/live.json) and build the images.
+Neither step calls the model.
+
+```bash
+connive plan examples/query-engine/connive.yaml --live examples/query-engine/live.json
+connive build
+```
+
+`connive build` downloads pinned images and builds the
+[worker and database](connive/orchestration/images/Dockerfile) and
+[shared board](core/board-service/Dockerfile) images. Repeat it when the
+image sources change.
+
+Start a [local Chat Completions server](docs/live.md#local-quick-start)
+on the host at `127.0.0.1:18763` with the model name `connive-local`.
+Leave it running in a separate terminal, then run the demo.
+
+```bash
+bash examples/query-engine/demo.sh --live
+```
+
+Connive generates `live/docker-compose.yml` inside the run directory and
+manages Gitea, Mattermost, MySQL, the shared board, two workers and isolated
+CI. Only the controller calls the model, once for the edit and once for
+review. A rejected review or failed CI blocks the merge.
+
+After a successful merge, Connive removes the team services and tests the
+replayed patch against the original 54 cases and 1.30× throughput target.
+Inspect `result.patch` and `evaluation.json` in the printed run directory.
+The [live guide](docs/live.md) covers other repositories, hosted providers
+and recovery after an interruption.
 
 ### Exercise the team workflow
 
@@ -113,9 +165,13 @@ read [Moving to Connive](REPRODUCE.md#moving-to-connive) before launching.
 
 ## How workers collaborate
 
-Workers claim tasks in Gitea, coordinate in Mattermost and record findings on
-a shared board. Each worker has its own identity, workspace and event queue.
-A worker can retire while the rest of the team continues with its shared history.
+In a live project run, the first worker claims an issue in Gitea, opens a
+pull request and posts the commit ID in Mattermost and on the shared board.
+The reviewer checks both messages against the proposed commit before reviewing
+the change. Each worker uses its own account.
+
+In benchmark teams, each worker also has a workspace and event queue. A worker
+can retire while the rest of the team continues with its shared history.
 
 ![Workers gather context, claim work, act, verify and merge through shared services](demo/loop.png)
 

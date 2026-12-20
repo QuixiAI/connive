@@ -115,7 +115,8 @@ fixture. A command requiring unavailable dependencies will fail.
 
 ## Isolation, limits and failure handling
 
-- `--simulate` is mandatory. It replaces the planned provider and harness
+- Select `--simulate` for this profile or [`--live`](live.md) to use a real model.
+  Simulation replaces the planned provider and harness
   with the scripted endpoint and purpose-built worker processes. The planned
   full stack in `compose.yaml` stays offline. `simulation.compose.json` is the
   profile actually used. It omits native agent CLIs, Mattermost and the board.

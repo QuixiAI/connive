@@ -13,7 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .errors import ConniveError
-from .meter import Bounds, Meter, Prices, Usage, units, usd
+from .meter import Bounds, Meter, Prices, Usage, team_profile, units, usd
 
 FINAL = "final-evaluation"
 
@@ -36,6 +36,7 @@ class Reservation:
     usage: Usage | None = None
     estimate: int = 0
     bill: int | None = None
+    receipt_sha256: str | None = None
 
     @property
     def outstanding(self) -> bool:
@@ -149,6 +150,10 @@ class Balance:
         elif kind == "unknown" and entry.state == "dispatched":
             entry.state = "unknown"
         elif kind == "measured" and entry.state in {"dispatched", "unknown"} and self.prices:
+            if "receipt_sha256" in event:
+                if not re.fullmatch("[0-9a-f]{64}", event["receipt_sha256"]):
+                    raise ValueError
+                entry.receipt_sha256 = event["receipt_sha256"]
             entry.usage = Usage(**event["usage"])
             entry.estimate = self.prices.estimate(entry.usage)
             if event["estimated_usd"] != usd(entry.estimate):
@@ -182,7 +187,7 @@ class Ledger:
 
     @classmethod
     def for_run(cls, root: Path, manifest: dict, checksum: str) -> "Ledger":
-        raw = manifest["simulation"]["meter"]
+        raw = team_profile(manifest)["meter"]
         meter = Meter.free() if raw is None else Meter.parse(raw)
         return cls(root, manifest, checksum, meter.prices)
 
@@ -276,7 +281,7 @@ class Ledger:
             lambda _: {"event": "released", "request_id": key, "confirmed_unused": confirmed_unused}
         )
 
-    def measure(self, key: str, usage: Usage | None) -> None:
+    def measure(self, key: str, usage: Usage | None, *, receipt_sha256: str | None = None) -> None:
         def record(state: Balance) -> dict | None:
             entry = state.requests[key]
             if entry.usage == usage and entry.state in {"unknown", "measured", "awaiting_bill", "billed"}:
@@ -290,6 +295,7 @@ class Ledger:
                 "event": "measured",
                 "request_id": key,
                 "usage": asdict(usage),
+                **({"receipt_sha256": receipt_sha256} if receipt_sha256 else {}),
                 "estimated_usd": usd(estimate),
                 "released_tokens": max(0, entry.bounds.tokens - usage.tokens),
                 "released_usd": "0" if entry.expect_bill else usd(max(0, entry.maximum - estimate)),

@@ -285,12 +285,18 @@ def create_run_directory(project: Project, requested: Path) -> Path:
 
 
 def prepare(
-    project: Project, requested: Path, *, simulation: dict | None = None, scenario: dict | None = None
+    project: Project,
+    requested: Path,
+    *,
+    simulation: dict | None = None,
+    scenario: dict | None = None,
+    live: dict | None = None,
 ) -> dict:
     root = create_run_directory(project, requested)
+    profile = live if live is not None else simulation
     run = Run(root, uuid4().hex)
     with locked(root), run.operation("preparing"):
-        plan = build_plan(project, root, run.run_id, simulation=simulation is not None)
+        plan = build_plan(project, root, run.run_id, simulation=profile is not None)
         seed = root / "_seed"
         git(seed, "remote", "remove", "origin")
         seed_sha = commit(seed, "HEAD")
@@ -304,17 +310,19 @@ def prepare(
             "seed_tree": tree_id(seed, seed_sha),
             "prepare_sha256": digest(root / "prepare.json"),
         }
-        if simulation is not None:
-            manifest["simulation"] = simulation
-            if scenario is not None:
-                manifest["simulation"] = {**simulation, "location_sha256": location_digest(root)}
+        if profile is not None:
+            key = "live" if live else "simulation"
+            manifest[key] = dict(profile)
+            if scenario is not None or live:
+                manifest[key]["location_sha256"] = location_digest(root)
         write_record(root / "manifest.json", manifest)
         run.manifest_sha256 = digest(root / "manifest.json")
         if scenario is not None:
             write_record(root / "scenario.json", scenario)
+        if scenario is not None or live:
             ledger = Ledger.for_run(root, manifest, run.manifest_sha256)
             run.supervision.update(attempt=0, usage_sha256=ledger.create(), workers={}, active_workers=0)
-        run.record("team_ready" if simulation is not None else "prepared", base_sha=base, seed_sha=seed_sha)
+        run.record("team_ready" if profile is not None else "prepared", base_sha=base, seed_sha=seed_sha)
     return {
         "status": "prepared",
         "run_id": run.run_id,

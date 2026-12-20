@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..errors import ConniveError
 from ..evaluation.evidence import check_delivery, completed, manifest_for, reproduce_patch
+from ..meter import team_profile
 from ..runs import locked, read_events
 from ..supervision import validate_history
 from .paths import local_path
@@ -33,7 +34,7 @@ def reproduce(root: Path, checkout: Path | None = None) -> dict:
         history = read_events(root, state)
         if history[-1] != state:
             raise ConniveError("replay", "The last run event has not been committed to state.json")
-        if manifest.get("simulation", {}).get("supervision") == 1:
+        if team_profile(manifest).get("supervision") == 1:
             validate_history(history)
         target = _destination(checkout, root, manifest) if checkout is not None else None
         delivery = check_delivery(run, state)

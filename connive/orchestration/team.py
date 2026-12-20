@@ -1,17 +1,21 @@
-"""Session credentials, worker prompts and the simulated model boundary."""
+"""Worker sessions and the context each worker may send to the model."""
 
 import hashlib
+import json
 import secrets
 from dataclasses import asdict
+from pathlib import Path
 
 from ..errors import ConniveError
 from ..runs import valid_hex
+from . import chat
+from .provider import Live
 from .scenario import Scenario
 from .stack import WORKERS, Stack
 
 
 class Team:
-    def __init__(self, stack: Stack, manifest: dict, accounts: dict[str, str], scenario: Scenario):
+    def __init__(self, stack: Stack, manifest: dict, accounts: dict[str, str], scenario: Scenario | Live):
         self.stack = stack
         self.manifest = manifest
         self.accounts = accounts
@@ -94,3 +98,74 @@ class Team:
     def stop(self) -> None:
         self.stack.stop(*WORKERS)
         self.active.clear()
+
+
+class LiveTeam(Team):
+    """Separate forge and chat sessions. Return source context to the trusted controller."""
+
+    def start_model(self, original: str) -> None:
+        self.original = original
+        self.chat = json.loads(
+            self.stack.execute("board-service", "python3", "-I", "-c", Path(chat.__file__).read_text())
+        )
+        self.handoff = {}
+        self.decisions = {}
+
+    def wake(self, name: str) -> None:
+        self.stack.start(name)
+        reply = self.stack.request(
+            name,
+            {
+                "action": "init",
+                "file": self.case.file,
+                "token": self.accounts[name],
+                "base": self.manifest["seed_sha"],
+                "chat": self.chat[name],
+            },
+        )
+        if reply != {"ready": True}:
+            raise ConniveError("worker", "Live worker did not acknowledge the mission")
+        self.active.append(name)
+
+    def context(self, name: str, pull: dict | None) -> dict[str, str]:
+        context = self.stack.request(
+            name,
+            {
+                "action": "context",
+                **(
+                    {
+                        "head": pull["head"],
+                        "number": pull["number"],
+                        "post_id": self.handoff["worker1"]["post_id"],
+                    }
+                    if pull
+                    else {}
+                ),
+            },
+        )
+        expected = {"original": self.original}
+        if pull:
+            expected.update(
+                proposed=self.decisions["worker1"]["replacement"],
+                handoff=f"Review requested for PR #{pull['number']} at commit {pull['head']}",
+            )
+        if context != expected:
+            raise ConniveError("provider", "Worker context differs from the pinned source or proposal")
+        return expected
+
+    def propose(self, *, replay: bool, restored_branch: bool) -> tuple[int, str]:
+        reply = self.stack.request(
+            "worker1",
+            {"action": "propose", "restored_branch": restored_branch, "decision": self.decisions["worker1"]},
+        )
+        if reply.get("number") != 2 or not valid_hex(reply.get("head"), 40):
+            raise ConniveError("pull", "Unexpected live proposal")
+        self.handoff["worker1"] = {k: reply[k] for k in ("post_id", "board_label")}
+        return reply["number"], reply["head"]
+
+    def review(self, number: int, head: str, *, replay: bool) -> None:
+        reply = self.stack.request(
+            "worker2",
+            {"action": "review", "number": number, "head": head, "decision": self.decisions["worker2"]},
+        )
+        self.handoff["worker2"] = {k: reply[k] for k in ("post_id", "board_label")}

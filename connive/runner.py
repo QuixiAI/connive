@@ -10,11 +10,14 @@ from .config import Project
 from .delivery import export_run
 from .errors import ConniveError
 from .evaluation.evidence import manifest_for
+from .evaluation.report import recover_publication
 from .evaluation.service import before_team, evaluate_run
 from .evaluation.suite import Options, Suite
-from .meter import Meter
+from .meter import Meter, team_profile
 from .orchestration.attempt import Attempt
 from .orchestration.dispatch import Dispatch
+from .orchestration.images import installed
+from .orchestration.provider import Live
 from .orchestration.recovery import frozen, reclaim, saved_scenario, scenario_digest
 from .orchestration.scenario import Scenario
 from .orchestration.stack import GITEA, PYTHON
@@ -59,7 +62,7 @@ def control(directory: Path, action: str) -> dict:
 
 
 def _evaluation(root: Path, manifest: dict, suite: Path | None, run: Run) -> Options | None:
-    policy = manifest["simulation"].get("evaluation")
+    policy = team_profile(manifest).get("evaluation")
     if not policy:
         if suite is not None:
             raise ConniveError("configuration", "This run was launched without evaluation")
@@ -78,7 +81,7 @@ def _evaluation(root: Path, manifest: dict, suite: Path | None, run: Run) -> Opt
 
 
 def _execute(
-    run: Run, manifest: dict, case: Scenario, evaluation: Options | None, progress: Progress | None
+    run: Run, manifest: dict, case: Scenario | Live, evaluation: Options | None, progress: Progress | None
 ) -> dict:
     root = run.path
     controls = Controls(run)
@@ -113,9 +116,16 @@ def _finish(root: Path, result: dict, evaluation: Options | None, progress: Prog
     return {**delivery, "run_dir": str(root), "team": result["team"]}
 
 
-def resume_team(directory: Path, *, suite: Path | None = None, progress: Progress | None = None) -> dict:
+def resume_team(
+    directory: Path,
+    *,
+    allow_remote: bool = False,
+    suite: Path | None = None,
+    progress: Progress | None = None,
+) -> dict:
     root = directory.resolve()
     with locked(directory):
+        recover_publication(root)
         state = recovery_state(root)
         run, manifest = supervised(root, state)
         if not resumable(state):
@@ -132,7 +142,11 @@ def resume_team(directory: Path, *, suite: Path | None = None, progress: Progres
         reclaim(run, manifest, state)
         if action := Controls(run).pending():
             return _halt(run, manifest, Intervention(action))
-        case = saved_scenario(run, manifest["simulation"])
+        if "live" in manifest:
+            case = Live.parse(manifest["live"]["provider"])
+            case.authorize(allow_remote)
+        else:
+            case = saved_scenario(run, manifest["simulation"])
         manifest_for(run)
         evaluation = _evaluation(root, manifest, suite, run)
         result = _execute(run, manifest, case, evaluation, progress)
@@ -167,6 +181,43 @@ def simulate(
             "timeout_seconds": evaluation.timeout_seconds,
         }
     prepared = prepare(project, requested, simulation=profile, scenario=asdict(scenario))
+    return _launch(prepared, scenario, evaluation, progress)
+
+
+def live(
+    project: Project,
+    profile_path: Path,
+    requested: Path,
+    *,
+    evaluation: Options,
+    allow_remote: bool = False,
+    progress: Progress | None = None,
+) -> dict:
+    provider = Live.load(profile_path, project)
+    provider.authorize(allow_remote)
+    project = provider.resolve(project)
+    profile = {
+        "mode": "live",
+        "model": provider.model,
+        **provider.plan(),
+        "inference": True,
+        "meter": provider.meter(),
+        "images": installed(),
+        "ci": "offline",
+        "actions": False,
+        "supervision": 1,
+        "evaluation": {
+            "source": "external" if evaluation.suite else "pinned_base",
+            "timeout_seconds": evaluation.timeout_seconds,
+        },
+    }
+    prepared = prepare(project, requested, live=profile)
+    return _launch(prepared, provider, evaluation, progress)
+
+
+def _launch(
+    prepared: dict, scenario: Scenario | Live, evaluation: Options | None, progress: Progress | None
+) -> dict:
     root = Path(prepared["run_dir"])
     with locked(root):
         run = Run.resume(root, start_team=True)

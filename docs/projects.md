@@ -6,6 +6,7 @@ template, prepare a private checkout and export a replayed patch. The commands
 in this guide never launch Docker, call a model, execute the project's
 verification commands or publish a branch. To run checks and a real internal
 PR with two scripted workers, see [simulated teams](simulated-team.md).
+For a model-backed proposal and review, see [live teams](live.md).
 For progress, costs and a separate replay, see [inspect a run](reporting.md).
 To grade a completed export separately in Docker, follow the
 [independent evaluation guide](evaluation.md).

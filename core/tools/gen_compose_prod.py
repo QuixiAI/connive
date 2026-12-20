@@ -826,6 +826,16 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None, *
                   .replace('__SECRET_SERVICE_ENV__', mapping(profile['secret_service_environment'], 6))
                   .replace('__ACTIONS_ENABLED__', 'true' if runner else 'false')
                   .replace('__SLICE__', slice_name))
+    if benchmark == 'software_project_example' and require_ci_socket:
+        # The project CLI supplies a resolved policy. Rendering the template with only
+        # compose.env must never silently change its harness or disable the token cap.
+        cap = int(environ['CONNIVE_MAX_MODEL_TOKENS'])
+        if cap <= 0:
+            raise ValueError('A positive project token limit is required')
+        profile['proxy']['environment'] = dict(
+            profile['proxy']['environment'],
+            UPSTREAM_AGENT_HARNESS=f'${{AGENT_HARNESS:-{harness}}}',
+            UPSTREAM_MAX_MODEL_TOKENS=str(cap))
     services = infra + proxy_service(profile, slice_name, flag(environ, 'CONNIVE_MODEL_ROUTE'))
     if mode == 'allowlist':
         services += EGRESS_FILTER.replace('__SLICE__', slice_name)

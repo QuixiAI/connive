@@ -125,12 +125,16 @@ def measure(
     *,
     guard: Callable[[], float] | None = None,
     engine: str | None = None,
+    bind_engine: Callable[[str], None] | None = None,
 ) -> dict:
     """Measure a checkout whose commit and tree have already been verified."""
     checkout = work / "_deliver"
     write_record(work / "prepare.json", {"network": "offline"})
     write_record(work / "delivery.json", {"head": head})
     stack = Stack(run_id + "-evaluation", work, ci_only=True, owner_root=work.parent)
+    if not engine and bind_engine:
+        # Make standalone assessments recoverable before the first Compose mutation.
+        bind_engine(stack.engine())
     if engine:
         # SIGKILL can leave the previous assessment's CI running after delivery.
         # Reap only the supervised run on its recorded local engine.

@@ -1,10 +1,11 @@
 # Budgets and recovery
 
-The [scripted runner](simulated-team.md) can pause, resume and stop a job.
-It uses a shared token and dollar allowance for two scripted decisions. You
-can exercise accounting with known receipts without a provider account.
-**Actual model use is zero.** These commands do not change the inherited
-benchmark proxy or authorize live inference.
+Both the [scripted runner](simulated-team.md) and [live runner](live.md)
+support pause, resume and stop under a shared token and dollar allowance.
+The examples below use scripted decisions with known receipts and zero
+actual model use. Live jobs use provider token counts and the profile's
+prices. See [live recovery](live.md#budget-and-recovery) for the rules
+on interrupted requests and hosted credentials.
 
 ## Try a pause and recovery
 

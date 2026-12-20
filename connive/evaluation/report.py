@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..errors import ConniveError
-from ..runs import Run, digest, read_record, write_record, write_text
+from ..runs import Run, digest, read_events, read_record, valid_hex, write_record, write_text
 from .verdict import Decision
 
 IDENTITY = (
@@ -73,6 +73,49 @@ def _summary(result: dict) -> str:
     return f"# {text}\n\n{evidence}\n\n"
 
 
+def recover_publication(root: Path) -> None:
+    """Under the run lock, finish a committed event or roll back only our staged publication."""
+    pending = root / ".evaluation.pending.json"
+    if not os.path.lexists(pending):
+        return
+    receipt = read_record(pending)
+    state = read_record(root / "state.json")
+    last = read_events(root, state)[-1]
+    new, old = receipt.get("new"), receipt.get("old")
+    if (
+        not valid_hex(new, 64)
+        or (old is not None and not valid_hex(old, 64))
+        or receipt.get("run_id") != state.get("run_id")
+        or state.get("evaluation_sha256") not in (old, new)
+        or last.get("evaluation_sha256") not in (old, new)
+    ):
+        raise ConniveError("recovery", "Unrecognized evaluation publication")
+    latest = root / "evaluation.json"
+    if last.get("evaluation_sha256") == new:
+        read_record(latest, new)
+        if last != state:
+            write_record(root / "state.json", last)
+    elif os.path.lexists(latest):
+        current = read_record(latest)
+        if digest(latest) == new:
+            notes = root / "debrief.md"
+            body = _debrief_body(notes)
+            previous = receipt.get("previous")
+            if old:
+                if not valid_hex(previous, 32) or (root / "evaluations").is_symlink():
+                    raise ConniveError("recovery", "Missing previous assessment")
+                prior = read_record(root / "evaluations" / f"{previous}.json", old)
+            if body is not None and body.startswith(_summary(current)):
+                write_text(notes, (_summary(prior) if old else "") + body.removeprefix(_summary(current)))
+            if old:
+                write_record(latest, prior)
+            else:
+                latest.unlink()
+        elif not old or digest(latest) != old:
+            raise ConniveError("recovery", "Changed evaluation.json during publication")
+    pending.unlink()
+
+
 def check_destination(root: Path, state: dict) -> dict | None:
     path = root / "evaluation.json"
     previous = None
@@ -127,6 +170,16 @@ def publish(
     latest = root / "evaluation.json"
     notes = root / "debrief.md"
     old_notes = _debrief_body(notes)
+    pending = root / ".evaluation.pending.json"
+    write_record(
+        pending,
+        {
+            "run_id": run.run_id,
+            "new": checksum,
+            "old": state.get("evaluation_sha256"),
+            "previous": previous["assessment_id"] if previous else None,
+        },
+    )
     try:
         write_record(latest, report)
         if old_notes is not None:
@@ -145,12 +198,14 @@ def publish(
     except (Exception, KeyboardInterrupt):
         # A signal between atomic file writes must not leave a stale verdict
         # or block another evaluation. The individual assessment remains archived.
-        if read_record(root / "state.json").get("evaluation_sha256") != checksum:
+        if read_events(root, read_record(root / "state.json"))[-1].get("evaluation_sha256") != checksum:
             if previous is None:
                 latest.unlink(missing_ok=True)
             else:
                 write_record(latest, previous)
             if old_notes is not None:
                 write_text(notes, old_notes)
+            pending.unlink(missing_ok=True)
         raise
+    pending.unlink(missing_ok=True)
     return report

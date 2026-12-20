@@ -1,16 +1,18 @@
-"""Connect a reservation to one controller-authorized scripted completion."""
+"""Connect a reservation to one controller-authorized completion."""
 
 from ..budget import Balance, BudgetHalt, Ledger
 from ..errors import ConniveError
-from ..meter import Bounds, Meter
-from ..runs import Run, valid_hex
+from ..meter import Bounds, Meter, team_profile
+from ..runs import Run, digest, read_record, valid_hex, write_record
 from .stack import WORKERS, Stack
 
 
 class Dispatch:
     def __init__(self, run: Run, manifest: dict):
         self.run = run
-        raw = manifest["simulation"]["meter"]
+        self.live = "live" in manifest
+        self.counts = "provider_requests" if self.live else "scripted_requests"
+        raw = team_profile(manifest)["meter"]
         self.meter = Meter.free() if raw is None else Meter.parse(raw)
         if not run.manifest_sha256:
             raise ConniveError("ledger", "Missing launch manifest")
@@ -29,10 +31,10 @@ class Dispatch:
                 or agent in seen
                 or entry.bounds != request.bounds
                 or entry.expect_bill != (request.bill is not None)
-                or (entry.usage and entry.usage != request.usage)
+                or (not self.live and entry.usage and entry.usage != request.usage)
                 or (entry.bill is not None and entry.bill != request.bill)
             ):
-                raise ConniveError("ledger", "The usage journal conflicts with the pinned simulation")
+                raise ConniveError("ledger", "The usage journal conflicts with the pinned team policy")
             seen.add(agent)
         self.run.supervision["usage_sha256"] = state.sha256
         return state
@@ -46,10 +48,13 @@ class Dispatch:
             elif entry.state == "dispatched":
                 counts[entry.agent] = None  # The endpoint might already have consumed the grant.
         return {
-            "model_tokens": 0,
-            "model_cost_usd": 0,
-            "scripted_requests": counts,
-            "accounting": {"mode": "simulated" if self.meter.simulated else "unmetered", **state.summary()},
+            "model_tokens": state.totals()["used_tokens"] if self.live else 0,
+            "model_cost_usd": None if self.live else 0,
+            self.counts: counts,
+            "accounting": {
+                "mode": "live" if self.live else ("simulated" if self.meter.simulated else "unmetered"),
+                **state.summary(),
+            },
             "usage_sha256": state.sha256,
             "host_cpu_seconds": None,
             "host_cost_usd": None,
@@ -66,9 +71,9 @@ class Dispatch:
             report != usage
             or usage["accounting"]["open_reservations"]
             or usage["accounting"]["overrun"]
-            or usage["scripted_requests"] != {name: 1 for name in WORKERS}
+            or usage[self.counts] != {name: 1 for name in WORKERS}
         ):
-            raise ConniveError("ledger", "The team report lacks two reconciled scripted decisions")
+            raise ConniveError("ledger", "The team report lacks two reconciled decisions")
 
     def preview(self, name: str) -> bool:
         """Return true only for a previously measured, deterministic decision."""
@@ -81,10 +86,43 @@ class Dispatch:
         state.check(self.meter.requests[name].bounds)
         return False
 
+    def live_decision(self, name: str, key: str | None, payload: bytes, provider, timeout: float) -> dict:
+        """One durable answer per grant. A missing response never permits another request."""
+        import hashlib
+
+        from .provider import decision
+
+        fingerprint = hashlib.sha256(payload).hexdigest()
+        if key is None:
+            state = self.balance()
+            for saved, entry in state.requests.items():
+                if entry.agent == name and entry.usage and entry.receipt_sha256:
+                    data = read_record(self.run.path / f"decision-{saved}.json", entry.receipt_sha256)
+                    if data["input_sha256"] == fingerprint and data["worker"] == name:
+                        return data["decision"]
+            raise ConniveError("recovery", "Cannot replay a missing or mismatched live decision")
+        try:
+            usage, content = provider.complete(payload, timeout)
+        except ConniveError:
+            self.ledger.measure(key, None)
+            raise
+        checksum = None
+        try:
+            result = decision(name, content)
+            path = self.run.path / f"decision-{key}.json"
+            write_record(path, {"worker": name, "input_sha256": fingerprint, "decision": result})
+            checksum = digest(path)
+        finally:
+            # Even rejected or truncated answers consume tokens.
+            self.ledger.measure(key, usage, receipt_sha256=checksum)
+        return result
+
     def authorize(self, name: str, stack: Stack) -> str:
         request = self.meter.requests[name]
         key = self.ledger.reserve(name, request.bounds, expect_bill=request.bill is not None)
         self.ledger.dispatch(key)
+        if self.live:
+            return key
         result = stack.request("model", {"action": "authorize", "worker": name, "request_id": key})
         if result != {"authorized": key}:
             raise ConniveError("simulation", "The scripted endpoint did not accept the reservation")

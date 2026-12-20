@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .config import contains_credential, contains_secret_literal
 from .errors import ConniveError
+from .meter import team_profile
 from .orchestration.dispatch import Dispatch
 from .preflight import WORKFLOW, invoke_pack
 from .reporting.presentation import export_summary
@@ -39,7 +40,7 @@ class Preparation:
         ):
             raise ConniveError("run", "Invalid or unsupported project manifest")
         team = None
-        if "simulation" in manifest:
+        if "live" in manifest or "simulation" in manifest:
             if not run.team_sha256 or not run.team_head:
                 raise ConniveError("run", "Missing verified team integration")
             team = read_record(run.path / "team.json", run.team_sha256)
@@ -50,7 +51,7 @@ class Preparation:
                 or team.get("cleanup") != "verified"
             ):
                 raise ConniveError("run", "Team evidence does not match the frozen integration")
-            if manifest["simulation"].get("supervision") == 1:
+            if team_profile(manifest).get("supervision") == 1:
                 Dispatch(run, manifest).verify_complete(team.get("usage", {}))
         meta = read_record(run.path / "prepare.json", manifest["prepare_sha256"])
         if (
@@ -226,16 +227,21 @@ def verify_delivery(run: Run, prepared: Preparation, team_tree: str, scratch: Pa
     }
 
 
-def debrief(result: dict) -> str:
+def debrief(result: dict, *, live: bool = False) -> str:
     count = len(result["changed_files"])
     team = ""
-    if "team_sha256" in result:
+    if live:
+        team = (
+            "Two live workers used a private Gitea repository, Mattermost and the board. "
+            "See `team.json` for the review and `usage.jsonl` for provider receipts.\n\n"
+        )
+    elif "team_sha256" in result:
         team = (
             "Two scripted workers used a private Gitea repository. See `team.json` for "
             "the proposal, review and CI results and `events.jsonl` for the timeline. "
             "The stack was removed before export.\n\n"
         )
-    if "usage_sha256" in result:
+    if "usage_sha256" in result and not live:
         team += (
             "The scripted team made no inference calls and spent USD 0 on models. "
             "See `team.json` for simulated charges and `usage.jsonl` for the reservations and receipts.\n\n"
@@ -283,7 +289,9 @@ def export_run(directory: Path) -> dict:
             team_tree = freeze(run, prepared, scratch)
             result = verify_delivery(run, prepared, team_tree, scratch)
             write_record(scratch / "delivery.json", result)
-            notes = debrief(result) + export_summary(prepared.manifest, prepared.team, result)
+            notes = debrief(result, live="live" in prepared.manifest) + export_summary(
+                prepared.manifest, prepared.team, result
+            )
             (scratch / "debrief.md").write_text(notes, encoding="utf-8")
             # Publish the verified patch last. A handled interruption rolls back
             # only the artifacts this operation moved out of its private workspace.

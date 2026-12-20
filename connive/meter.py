@@ -1,4 +1,4 @@
-"""Typed, operator-supplied receipts for the scripted endpoint. No provider calls."""
+"""Shared request limits, usage counts, operator rates and optional simulated receipts."""
 
 import json
 import re
@@ -198,3 +198,8 @@ class Meter:
             "prices_usd_per_million": self.prices.record() if self.prices else None,
             "requests": {name: request.record() for name, request in self.requests.items()},
         }
+
+
+def team_profile(manifest: dict) -> dict:
+    """Old runs keep their original simulation manifest and journal layout."""
+    return manifest.get("live", manifest.get("simulation", {}))

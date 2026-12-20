@@ -9,7 +9,6 @@ from contextlib import contextmanager
 
 import yaml
 
-from connive.runs import locked
 from tests.support import EvaluationProject
 
 
@@ -114,15 +113,7 @@ class DockerSupervisionTests(EvaluationProject):
         self.assertEqual((child.returncode, stderr), (code, ""), stdout[:400])
         self.assertNotIn("private-canary", stdout)
         if code == -9:
-            # A surviving Compose up/down retains the lease until it exits.
-            deadline = time.monotonic() + 60
-            while time.monotonic() < deadline:
-                with locked(self.run_dir, busy_ok=True) as owner:
-                    if owner:
-                        break
-                time.sleep(0.1)
-            else:
-                self.fail("Compose never released the run lock")
+            self.wait_for_run_lock()
         return json.loads(stdout) if stdout else None
 
     def wait_for_ci(self, suffix=""):

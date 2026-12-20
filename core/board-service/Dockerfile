@@ -2,12 +2,13 @@
 
 # The sources this image is built from, recorded for the launcher's check that it is current
 # (pbench_source_manifest in tasks/programbench/scripts/lib_pbench_images.sh lists a checkout the same way).
-FROM python:3.13-slim AS sources
+ARG BOARD_BASE=python:3.13-slim
+FROM ${BOARD_BASE} AS sources
 WORKDIR /sources
 COPY Dockerfile requirements.txt *.py ./
 RUN find . -type f | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do sha256sum "$f"; done > /source.sha256
 
-FROM python:3.13-slim
+FROM ${BOARD_BASE}
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt /app/requirements.txt

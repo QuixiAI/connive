@@ -15,9 +15,11 @@ from ..supervision import Controls, Intervention, TeamClock
 from .checks import gates, suite
 from .dispatch import Dispatch
 from .gitea import Forge, seed_bundle
+from .live_stack import LiveStack
+from .provider import Live
 from .scenario import Scenario
 from .stack import WORKERS, Stack
-from .team import Team
+from .team import LiveTeam, Team
 
 
 class TeamReport(TypedDict):
@@ -40,17 +42,20 @@ class TeamReport(TypedDict):
     finished_at: NotRequired[str]
     failure: NotRequired[str]
     attempt: int
+    collaboration: NotRequired[dict]
+    model: NotRequired[str]
 
 
 class Attempt:
     """Use the prepare/start/wake/freeze/finally-cleanup order from DeepSWE TeamAttempt."""
 
-    def __init__(self, run: Run, scenario: Scenario, progress: Callable[[str], None] | None = None):
+    def __init__(self, run: Run, scenario: Scenario | Live, progress: Callable[[str], None] | None = None):
         self.run = run
         self.scenario = scenario
         self.progress = progress
         self.manifest = read_record(run.path / "manifest.json", run.manifest_sha256)
-        self.stack = Stack(run.run_id, run.path)
+        self.live = isinstance(scenario, Live)
+        self.stack = LiveStack(run, self.manifest) if self.live else Stack(run.run_id, run.path)
         self.controls = Controls(run)
         self.clock = TeamClock(run, self.manifest["limits"]["duration_seconds"])
         self.dispatch = Dispatch(run, self.manifest) if "usage_sha256" in run.supervision else None
@@ -65,7 +70,7 @@ class Attempt:
             "run_id": run.run_id,
             "project": self.stack.name,
             "status": "running",
-            "mode": "scripted",
+            "mode": "live" if self.live else "scripted",
             "checks": {},
             "workers": dict(run.supervision.get("workers", {})),
             "attempt": run.supervision.get("attempt", 1),
@@ -116,7 +121,7 @@ class Attempt:
         self.record("preflight")
         self.guard()
         if self.manifest["shallow_source"] or not valid_hex(self.seed, 40):
-            raise ConniveError("repository", "Simulation needs a complete SHA-1 repository for Gitea")
+            raise ConniveError("repository", "Team execution needs a complete SHA-1 repository for Gitea")
         if (
             self.params["review_paths"] != ["**"]
             or self.params["sync_before_end"] != 0
@@ -124,7 +129,7 @@ class Attempt:
             or self.params["network"] != "offline"
             or set(self.required) != {self.contexts[k] for k in ("pr", "health", "review")}
         ):
-            raise ConniveError("policy", "The prepared policy does not match the simulation gates")
+            raise ConniveError("policy", "The prepared policy does not match the team gates")
         if (
             self.checkout.is_symlink()
             or (self.checkout / ".git").is_symlink()
@@ -153,6 +158,9 @@ class Attempt:
         self.stack.preflight()
         self.report["cleanup"] = "required"
         self.record("services_starting", project=self.stack.name)
+        if self.live:
+            self.record("collaboration_starting")
+            self.stack.collaboration()
         self.stack.start("gitea")
         self.forge = Forge(self.stack)
         accounts = self.forge.seed(bundle, self.seed, self.required, proposal)
@@ -164,8 +172,13 @@ class Attempt:
         self.forge.mission(self.manifest["goal"])
         self.report["issue"] = {"number": 1, "goal": self.manifest["goal"]}
         self.record("mission_created", issue=1)
-        self.team = Team(self.stack, self.manifest, accounts, self.scenario)
+        team_class = LiveTeam if self.live else Team
+        self.team = team_class(self.stack, self.manifest, accounts, self.scenario)
         self.team.start_model(original)
+        if self.live:
+            self.report["collaboration"] = self.team.handoff
+            self.report["model"] = self.scenario.model
+            self.record("collaboration_ready")
         fresh = self.clock.start is None
         # Persist the clock before a handled signal can write an interruption
         # with a deadline but no corresponding start event.
@@ -198,13 +211,26 @@ class Attempt:
         """Only fresh decisions get a grant. Replay reuses the pinned deterministic result."""
         if not self.dispatch:
             raise ConniveError("ledger", "Missing supervision")
+        key = None
+        if self.live:
+            context = self.team.context(name, self.report.get("pull_request"))
+            payload = self.scenario.payload(name, self.manifest["goal"], context)
         with self.controls.serialized():
             self.guard()
             replay = self.dispatch.preview(name)
             if not replay:
                 key = self.dispatch.authorize(name, self.stack)
                 self.record("request_authorized", worker=name, request_id=key)
+        if self.live:
+            self.team.decisions[name] = self.dispatch.live_decision(
+                name, key, payload, self.scenario, min(300, self.stack.remaining())
+            )
+            self.record("decision_replayed" if replay else "usage_recorded", worker=name)
+            self.guard()
         yield replay
+        if self.live:
+            self.record("handoff", worker=name, **self.team.handoff[name])
+            return
         if replay:
             self.record("decision_replayed", worker=name)
         else:
@@ -277,8 +303,8 @@ class Attempt:
         statuses = self.evaluate_gates(self.forge.pull(number, head))
         if review["state"] != "APPROVED" or statuses[self.contexts["review"]] != "success":
             raise ConniveError("review", "The peer did not approve this change. Nothing merged")
-        if self.report["usage"]["scripted_requests"] != {"worker1": 1, "worker2": 1}:
-            raise ConniveError("simulation", "Both workers must use the scripted endpoint once")
+        if self.report["usage"][self.dispatch.counts] != {"worker1": 1, "worker2": 1}:
+            raise ConniveError("usage", "Each worker must have one confirmed decision")
         self.check("proposal", head, self.contexts["pr"])
         actual = self.forge.statuses(head)
         if any(actual.get(context) != "success" for context in self.required):
@@ -305,7 +331,7 @@ class Attempt:
         self.record("freezing", commit=merged)
         self.forge.integrate(self.checkout, self.seed, head, merged)
         if changed_files(self.checkout, self.seed, merged) != [self.scenario.file]:
-            raise ConniveError("freeze", "The integrated change differs from the scripted file selection")
+            raise ConniveError("freeze", "The integrated change differs from the approved file selection")
         self.clock.remaining()
         self.run.team_head = merged
         self.report["team_head"] = merged

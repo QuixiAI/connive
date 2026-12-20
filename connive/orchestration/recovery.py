@@ -6,10 +6,13 @@ import os
 from dataclasses import asdict
 
 from ..errors import ConniveError
+from ..meter import team_profile
 from ..repository import changed_files, commit, git, tree_id
 from ..runs import Run, read_record, valid_hex, write_record
 from ..supervision import TeamClock
 from .dispatch import Dispatch
+from .live_stack import LiveStack
+from .provider import Live
 from .scenario import Scenario
 from .stack import GITEA, PYTHON, WORKERS, Stack
 
@@ -35,9 +38,9 @@ def saved_scenario(run: Run, profile: dict) -> Scenario:
 def reclaim(run: Run, manifest: dict, state: dict) -> None:
     """No replacement service starts until the previous project is verifiably gone."""
     engine = run.supervision.get("engine_sha256")
-    stack = Stack(run.run_id, run.path)
+    stack = LiveStack(run, manifest) if "live" in manifest else Stack(run.run_id, run.path)
     if engine:
-        if manifest["simulation"].get("evaluation"):
+        if team_profile(manifest).get("evaluation"):
             ci = Stack(run.run_id + "-evaluation", run.path, ci_only=True)
             ci.reclaim(engine)
             ci.cleanup()
@@ -66,7 +69,7 @@ def reclaim(run: Run, manifest: dict, state: dict) -> None:
     )
 
 
-def frozen(run: Run, manifest: dict, scenario: Scenario) -> dict | None:
+def frozen(run: Run, manifest: dict, scenario: Scenario | Live) -> dict | None:
     """An interruption between the validated fast-forward and export needs no new workers."""
     seed = manifest["seed_sha"]
     checkout = run.path / "_seed"
@@ -97,7 +100,8 @@ def frozen(run: Run, manifest: dict, scenario: Scenario) -> dict | None:
         or git(checkout, "rev-list", "--parents", "-1", head).decode().split() != [head, seed, proposal]
         or tree_id(checkout, head) != tree_id(checkout, proposal)
         or changed_files(checkout, seed, head) != [scenario.file]
-        or usage["scripted_requests"] != {name: 1 for name in WORKERS}
+        or usage["provider_requests" if "live" in manifest else "scripted_requests"]
+        != {name: 1 for name in WORKERS}
         or usage["accounting"]["open_reservations"]
     ):
         raise ConniveError("recovery", "The checked merge no longer matches the frozen team")

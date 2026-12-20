@@ -5,6 +5,9 @@ with a result. Both commands read local records, including for a failed,
 interrupted or paused job. They need no Docker engine, original source
 checkout, provider account or running worker. Keep the run directory private.
 It includes Git history, local paths and the public goals and commands you supplied.
+For [live runs](live.md) it also includes model decisions. The report shows
+the model, controller endpoint, collaboration receipts, measured tokens and
+estimated cost. The estimate excludes host costs and provider-specific fees.
 
 ## Try it without Docker
 

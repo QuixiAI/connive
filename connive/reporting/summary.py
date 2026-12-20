@@ -9,7 +9,7 @@ from ..config import contains_credential
 from ..errors import ConniveError
 from ..evaluation.suite import script_path
 from ..evaluation.verdict import EXIT_CODES
-from ..meter import WORKER_NAMES
+from ..meter import WORKER_NAMES, team_profile
 from ..runs import location_digest, valid_hex
 from .records import EVALUATING, EXPORTED, Records, snapshot
 
@@ -17,7 +17,7 @@ from .records import EVALUATING, EXPORTED, Records, snapshot
 _CHECK_NAMES = """
 baseline ci claim cleanup configuration deadline docker evidence export filesystem freeze gates git gitea
 init interrupted isolation ledger merge operation pack policy prepare prompts pull recovery render replay
-repository review run runner scenario service simulation suite supervision team worker tokens dollars
+provider repository review run runner scenario service simulation suite supervision team worker tokens dollars
 prices usage overrun pause stop
 """
 CHECKS = frozenset(_CHECK_NAMES.split())
@@ -122,7 +122,7 @@ def _review(records: Records) -> dict:
 
 def _team(records: Records, now: datetime) -> dict | None:
     state = records.state
-    if not records.manifest or not records.manifest.get("simulation"):
+    if not records.manifest or not team_profile(records.manifest):
         return None
     saved = records.team or {}
     members = state.get("workers", saved.get("workers", {}))
@@ -162,6 +162,15 @@ def _team(records: Records, now: datetime) -> dict | None:
         elapsed = round(max(0, (until - began).total_seconds()), 3)
     return {
         "workers": workers,
+        **(
+            {
+                "model": records.manifest["live"]["model"],
+                "endpoint": records.manifest["live"]["provider"]["endpoint"],
+                "collaboration": saved.get("collaboration", {}),
+            }
+            if "live" in records.manifest
+            else {}
+        ),
         "active_workers": active,
         "attempt": _attempt(state),
         "started_at": start,
@@ -285,8 +294,8 @@ def _outcome(records: Records, assessment: dict | None) -> tuple[str, str]:
         "stopped": "The operator stopped this team permanently",
         "paused": "The operator paused this team",
         "interrupted": "The operation was interrupted",
-        "running": "The scripted team job is in progress",
-        "team_ready": "The scripted team is prepared",
+        "running": "The team job is in progress",
+        "team_ready": "The team is prepared",
         "preparing": "Preparing the private repository",
         "exporting": "Exporting and checking the patch",
         "frozen": "The integration commit is frozen",
@@ -298,7 +307,7 @@ def _next(records: Records, outcome: str, team: dict | None) -> str:
     state = records.state
     if records.issues:
         return "Check the original run files before relying on this result"
-    simulation = (records.manifest or {}).get("simulation", {})
+    simulation = team_profile(records.manifest or {})
     if (
         team
         and not records.delivery
@@ -382,7 +391,7 @@ def _risks(records: Records, outcome: str, team: dict | None) -> list[str]:
 
 def _policy(records: Records) -> dict:
     return (records.baseline or {}).get("policy") or (
-        (records.manifest or {}).get("simulation", {}).get("evaluation", {})
+        team_profile(records.manifest or {}).get("evaluation", {})
     )
 
 
@@ -438,7 +447,7 @@ def _build(records: Records, detailed: bool) -> dict:
         "base_sha": manifest.get("base_sha"),
         "team_head": state.get("team_head") if valid_hex(state.get("team_head"), 40, 64) else None,
         "delivered_head": (records.delivery or {}).get("delivered_head"),
-        "mode": ("scripted" if team else "local") if project else None,
+        "mode": (team_profile(manifest)["mode"] if team else "local") if project else None,
         "limits": asdict(project.limits) if project else None,
         "team": team,
         "usage": records.usage,

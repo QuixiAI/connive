@@ -40,7 +40,12 @@ class View:
         names = ", ".join(team["workers"]) or "none awake yet"
         if team["attempt"] is not None:
             names += f" · attempt {team['attempt']}"
-        self.row("Scripted team", names)
+        self.row("Live team" if team.get("model") else "Scripted team", names)
+        if team.get("model"):
+            self.row("Live provider", f"{team['model']} · {team['endpoint']}")
+            if detailed:
+                for name, receipt in team["collaboration"].items():
+                    self.row(name, f"Mattermost post {receipt['post_id']} · board {receipt['board_label']}")
         if (active := team["active_workers"]) is not None:
             noun = "worker" if active == 1 else "workers"
             self.row("Last count", f"{active} active {noun} · cleanup {team['cleanup'] or 'unknown'}")
@@ -89,9 +94,18 @@ class View:
                 self.row("Final checks", f"{account['final-evaluation']['requests']} model requests")
             if account["open_reservations"]:
                 self.row("Open holds", account["open_reservations"])
-        if mode:
+        if usage and usage["accounting"]["mode"] == "live":
+            self.row(
+                "Model usage",
+                f"{account['used_tokens']:,} tokens, {account['reserved_tokens']:,} held, {account['token_limit']:,} cap",
+            )
+            self.row(
+                "Model cost",
+                f"USD {account['estimated_usd']} estimated, {account['reserved_usd']} held, {account['budget_usd']} cap",
+            )
+        elif mode and mode != "live":
             self.row("Model usage", "0 tokens · USD 0 actual model cost")
-        if detailed and mode == "scripted":
+        if detailed and mode in ("scripted", "live"):
             self.row("Infrastructure", "Host and accelerator costs unknown")
 
     def assessment(self, evaluation: dict | None) -> None:
@@ -112,21 +126,21 @@ class View:
         if comparison := evaluation["comparison"]:
             self.row("Benchmark", comparison_text(comparison))
 
-    def policy(self, project: dict) -> None:
+    def policy(self, project: dict, *, live: bool = False) -> None:
         self.heading("Launch policy")
         self.row("Repository", project["repository"])
         self.row("Revision", project["revision"])
         team = project["team"]
-        self.row(
-            "Planned team",
-            f"{team['workers']} workers · {team['coordination']} · {team['harness']} {team['harness_version']} · {team['model']} ({team['reasoning_effort']})",
-        )
+        harness = "Chat Completions" if live else f"{team['harness']} {team['harness_version']}"
+        model = team["model"] if live else f"{team['model']} ({team['reasoning_effort']})"
+        self.row("Planned team", f"{team['workers']} workers · {team['coordination']} · {harness} · {model}")
         limits = project["limits"]
         self.row(
             "Limits",
             f"{limits['duration']} · {limits['max_model_tokens']:,} tokens · USD {limits['budget_usd']}",
         )
-        self.row("Policy", f"{project['network']} network · {project['delivery']} delivery")
+        network = "worker network" if live else "network"
+        self.row("Policy", f"{project['network']} {network} · {project['delivery']} delivery")
         verification = project["verification"]
         for command in verification["tests"]:
             self.row("Test", command)
@@ -156,7 +170,7 @@ class View:
                     detail += f" · attempt {event['attempt']}"
                 self.row(label, detail + (f" · {event['check']}" if event["check"] else ""))
         if project := data["configuration"]:
-            self.policy(project)
+            self.policy(project, live=data["mode"] == "live")
             self.row("Base commit", data["base_sha"])
         if delivery := data["delivery"]:
             self.heading("Local delivery")
@@ -211,16 +225,20 @@ def export_summary(manifest: dict, team: dict | None, delivery: dict) -> str:
     view.heading("Export record")
     view.row("Goal", project["goal"])
     view.row("Base commit", delivery["base_sha"])
-    view.row("Execution", "Two scripted workers" if team else "Manual local checkout")
+    if "live" in manifest:
+        view.row("Execution", "Two live workers · " + manifest["live"]["model"])
+        view.row("Provider", manifest["live"]["provider"]["endpoint"])
+    else:
+        view.row("Execution", "Two scripted workers" if team else "Manual local checkout")
     if team:
         view.row("Attempts", team.get("attempt"))
         pull = team["pull_request"]
         view.row("Internal PR", f"#{pull['number']} · {pull['review']['state']} · merged")
     usage = team["usage"] if team and "usage_sha256" in delivery else None
-    view.cost("scripted" if team else "local", usage, detailed=True)
+    view.cost(team["mode"] if team else "local", usage, detailed=True)
     for name in delivery["changed_files"]:
         view.row("Changed", name)
-    view.policy(project)
+    view.policy(project, live="live" in manifest)
     view.lines += [
         "",
         "Tree equality alone cannot establish correctness or performance. Run `connive debrief .`",

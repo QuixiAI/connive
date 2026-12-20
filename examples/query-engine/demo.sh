@@ -2,8 +2,8 @@
 # Run only the trusted fixture. No existing checkout is a destination for Git writes.
 set -euo pipefail
 umask 077
-if [[ $# -gt 1 || ( $# -eq 1 && $1 != --team && $1 != --supervised ) ]]; then
-    echo 'Usage: bash examples/query-engine/demo.sh [--team|--supervised]' >&2
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --team && $1 != --supervised && $1 != --live ) ]]; then
+    echo 'Usage: bash examples/query-engine/demo.sh [--team|--supervised|--live]' >&2
     exit 2
 fi
 fixture="$(cd "$(dirname "$0")" && pwd -P)"
@@ -25,8 +25,14 @@ fixture_git -C "$source_repo" init -q -b main
 fixture_git -C "$source_repo" add examples
 fixture_git -C "$source_repo" commit -qm "Query engine baseline"
 
-connive plan "$config"
-if [[ ${1:-} == --supervised ]]; then
+if [[ ${1:-} == --live ]]; then
+    connive plan "$config" --live "$fixture/live.json"
+else
+    connive plan "$config"
+fi
+if [[ ${1:-} == --live ]]; then
+    connive run "$config" --live "$fixture/live.json" --run-dir "$run"
+elif [[ ${1:-} == --supervised ]]; then
     connive run "$config" --simulate "$fixture/simulation.json" --run-dir "$run" --evaluate \
         --simulate-usage "$fixture/usage.json" &
     controller=$!
@@ -62,7 +68,10 @@ fi
 connive status "$run"
 connive debrief "$run" --markdown > "$demo/report.md"
 connive reproduce "$run" --checkout "$demo/reproduced"
-python3 -I "$fixture/check.py" "$demo/reproduced"
+# A live patch is model output. Run its checks only inside the independent evaluator.
+if [[ ${1:-} != --live ]]; then
+    python3 -I "$fixture/check.py" "$demo/reproduced"
+fi
 if [[ $# -eq 0 ]]; then
     echo "Baseline"
     python3 -I "$fixture/benchmark.py" "$source_repo"

@@ -23,6 +23,11 @@ path = "connive/__init__.py"
 [tool.hatch.build]
 include = [
     "/connive/**/*.py",
+    "/connive/orchestration/images/Dockerfile",
+    "/core/board-service/*.py",
+    "/core/board-service/Dockerfile",
+    "/core/board-service/requirements.txt",
+    "/core/docker/mysql-init/*.sql",
     "/skills/**/*.py",
     "/tasks/__init__.py",
     "/tasks/deepswe/scripts/__init__.py",

@@ -9,13 +9,16 @@ import sys
 import tempfile
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import yaml
 
 from .config import Project
 from .errors import ConniveError
 from .repository import Source, changed_files, commit, git_environment, inspect_source, stage_base
+
+if TYPE_CHECKING:
+    from .orchestration.provider import Live
 
 WORKFLOW = ".gitea/workflows/connive.yml"
 
@@ -100,7 +103,8 @@ def _check_stack(project: Project, env: dict, stack: dict) -> None:
     _require(bootstrap["CONNIVE_REQUIRED_CHECKS"] == env["CONNIVE_REQUIRED_CHECKS"], "required checks")
     proxy = services["egress-proxy"]["environment"]
     _require(
-        proxy["UPSTREAM_MAX_MODEL_TOKENS"] == "${CONNIVE_MAX_MODEL_TOKENS:-0}"
+        proxy["UPSTREAM_MAX_MODEL_TOKENS"] == str(project.limits.max_model_tokens)
+        and proxy["UPSTREAM_AGENT_HARNESS"] == "${AGENT_HARNESS:-" + project.team.harness + "}"
         and "UPSTREAM_RAW_ROUTES" not in proxy,
         "proxy limits and routes",
     )
@@ -273,6 +277,24 @@ def build_plan(project: Project, work: Path, run_id: str, *, simulation: bool = 
     return Plan(project, source, rendered, checks)
 
 
-def plan_project(project: Project) -> Plan:
+def plan_project(project: Project, *, provider: "Live | None" = None) -> Plan:
     with tempfile.TemporaryDirectory(prefix="connive-plan-") as directory:
-        return build_plan(project, Path(directory).resolve(), "plan")
+        work = Path(directory).resolve()
+        plan = build_plan(project, work, "plan", simulation=provider is not None)
+        if provider:
+            original = provider.original(work / "_seed", "HEAD")
+            provider.payload("worker1", project.goal, {"original": original})
+            plan = replace(
+                plan,
+                checks=tuple(
+                    c
+                    if c.name != "inference"
+                    else Check(
+                        "inference",
+                        "skipped",
+                        "Profile and source validated. No provider contact or credentials checked",
+                    )
+                    for c in plan.checks
+                ),
+            )
+        return plan

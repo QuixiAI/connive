@@ -6,7 +6,7 @@
 
 Build a reliable way to run one job first. Then measure when collaboration pays off, give the operator more control and use the evidence to decide how to staff future jobs. The long-term goal is a research and engineering team that learns across sessions.
 
-**Status — PRs 1–6.** The [offline project CLI](docs/projects.md) implements `init`, `plan`, `prepare` and `export` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The [two-worker runner](docs/simulated-team.md) adds `run --simulate`, with scripted decisions, a private Gitea review, isolated CI and local patch replay. The [independent evaluator](docs/evaluation.md) checks a completed export or measures the baseline before team startup with `--evaluate`. [Supervision](docs/supervision.md) adds shared reservations, simulated billing, pause, stop and recovery under the original deadline. [Reporting](docs/reporting.md) adds `status`, `debrief` and `reproduce` for local runs. Live model execution and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
+**Status — PRs 1–6 and a live two-worker path.** The [offline project CLI](docs/projects.md) implements `init`, `plan`, `prepare` and `export` on top of [the upstream baseline at b1b4a11](https://github.com/QuixiAI/connive/tree/b1b4a11e67d5dae759240b56c2babbbbf1344f73). The [two-worker runner](docs/simulated-team.md) adds `run --simulate`, with scripted decisions, a private Gitea review, isolated CI and local patch replay. The [independent evaluator](docs/evaluation.md) checks a completed export or measures the baseline before team startup with `--evaluate`. [Supervision](docs/supervision.md) adds shared reservations, simulated billing, pause, stop and recovery under the original deadline. [Reporting](docs/reporting.md) adds `status`, `debrief` and `reproduce` for local runs. The [live runner](docs/live.md) adds a Chat Completions implementer and reviewer, shared reservations, Mattermost and the board for a single selected file. Native project harness sessions and later milestones remain proposals. The [reproduction guide](REPRODUCE.md) covers the existing benchmark stacks.
 
 ## Release order
 
@@ -56,7 +56,13 @@ python3 -m unittest tests.docker_supervision -v
 
 Each demo saves a report and reproduces the patch in a new checkout. Follow the [inspection walkthrough](docs/reporting.md) to inspect the private PR, original and replayed tree IDs, independent verdict and budget history.
 
-Use an unmetered local test model or a simulated model endpoint for early integration tests. Defer paid runs until the runner enforces the operator's limits. Repeat the two-worker test with a real model before declaring phase 1 complete.
+**Repeat with two live workers.** Follow the [live setup](docs/live.md) to start a local Chat Completions server. The integration test starts its own deterministic HTTP fixture. The demo uses the model server for both decisions.
+
+```bash
+connive build
+python3 -m unittest tests.docker_live -v
+bash examples/query-engine/demo.sh --live
+```
 
 ## Phase 1 · Run a repository
 
@@ -101,7 +107,7 @@ connive debrief /path/to/team-run --json
 connive reproduce /path/to/team-run --checkout /path/to/new-checkout
 ```
 
-`plan` resolves the input commit, shows the limits and permissions, and checks the environment without calling a model. The project CLI currently requires `--simulate` for team runs. The proposed live runner will select a model and credentials through a local profile. The run records the resolved model and settings, never the secret. Planning can show a requested limit before the runner supports it. Launch must refuse any limit it cannot enforce.
+`plan` resolves the input commit, shows the limits and permissions, and checks the environment without calling a model. Choose `--simulate` for scripted work or `--live` with an operator profile for a model-backed pair. The controller reads any hosted provider key from the environment. The run records the resolved model and settings, never the secret. Planning can show a requested limit before the runner supports it. Launch must refuse any limit it cannot enforce.
 
 In a future live run, one worker profiles the hot path and tries a cheaper join order. The other explores caching and tests edge cases. The workers choose their own tasks, review each other's changes and post what they learn. If caching returns stale data, the team records the failing case so the next worker can avoid repeating the mistake.
 
@@ -216,7 +222,7 @@ The inherited [example configuration](tasks/software_project_example/skill_pack.
 | Concurrent calls exceed the budget | Reserve worst-case request costs before dispatch, release unused reservations and reconcile actual bills. If prices or usage are unavailable, pause metered work under a dollar cap. Account for final evaluation separately within the overall limit |
 | The team gets stuck doing paperwork | Track duplicate claims, repeated approvals, time waiting for reviews and time since the last verified improvement. Escalate persistent stalls with the evidence needed for a decision |
 
-The [inherited proxy](core/proxy/model_proxy.py#L925) checks recorded token usage before dispatch. Concurrent requests can all pass that check before any of them finishes. The scripted CLI now reserves worst-case allowances atomically and persists outstanding reservations through restarts. Live providers still need this admission step before paid runs. The dollar cap covers model calls, including any model-assisted checks. Report host and accelerator consumption separately. Show unknown costs explicitly. Never label an estimate as a settled bill.
+The [inherited proxy](core/proxy/model_proxy.py#L925) checks recorded token usage before dispatch. Concurrent requests can all pass that check before any of them finishes. Both CLI paths reserve worst-case allowances atomically and persist outstanding reservations through restarts. The live project controller calls the configured provider directly. Native benchmark proxy requests still need this admission step before they can use project spending limits. The dollar cap covers model calls, including any model-assisted checks. Report host and accelerator consumption separately. Show unknown costs explicitly. Never label an estimate as a settled bill.
 
 ## Phase 2 · Measure collaboration
 

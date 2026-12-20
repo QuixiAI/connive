@@ -13,6 +13,7 @@ from ..evaluation.evidence import check_delivery, delivery_record, manifest_for
 from ..evaluation.report import IDENTITY
 from ..evaluation.suite import REPETITIONS
 from ..evaluation.verdict import EXIT_CODES, decide
+from ..meter import team_profile
 from ..orchestration.ci import valid_metric
 from ..orchestration.dispatch import Dispatch
 from ..runs import Run, read_events, read_record, valid_hex
@@ -195,16 +196,16 @@ class Records:
             project = recorded_project(manifest)
         except ConniveError:
             raise ConniveError("evidence", "Invalid project settings in manifest.json") from None
-        simulation = manifest.get("simulation")
-        if "simulation" in manifest and (
+        simulation = team_profile(manifest)
+        if ("live" in manifest or "simulation" in manifest) and (
             not isinstance(simulation, dict)
-            or simulation.get("mode") != "scripted"
-            or simulation.get("inference") is not False
+            or simulation.get("mode") != ("live" if "live" in manifest else "scripted")
+            or simulation.get("inference") is not ("live" in manifest)
             or simulation.get("supervision", 1) != 1
             or project.team.workers != 2
             or project.network != "offline"
         ):
-            raise ConniveError("evidence", "Unsupported simulation settings in manifest.json")
+            raise ConniveError("evidence", "Unsupported team settings in manifest.json")
         self.project, self.manifest = project, manifest
         if state.get("stage") == "preparing":
             return  # The journal may never have been created.

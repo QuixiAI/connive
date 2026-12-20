@@ -68,18 +68,21 @@ class Scenario:
         return case
 
     def original(self, seed: Path, head: str) -> str:
-        entry = git(seed, "ls-tree", "-lz", head, "--", ":(literal)" + self.file)
-        if not entry.startswith((b"100644 blob ", b"100755 blob ")):
-            raise ConniveError(
-                "scenario", "The simulation file must be a tracked regular file on the pinned base"
-            )
-        if int(entry.split(b"\t", 1)[0].split()[-1]) > MAX_BYTES:
-            raise ConniveError("scenario", "The simulation file exceeds 256 KiB")
-        raw = git(seed, "cat-file", "blob", f"{head}:{self.file}")
-        try:
-            source = raw.decode("utf-8")
-        except UnicodeError:
-            raise ConniveError("scenario", "The simulation file must be UTF-8 text") from None
+        source = original_text(seed, head, self.file)
         if "\0" in source or source.count(self.find) != 1:
             raise ConniveError("scenario", "The simulation must match exactly once in the pinned text file")
-        return hashlib.sha256(raw).hexdigest()
+        return hashlib.sha256(source.encode()).hexdigest()
+
+
+def original_text(seed: Path, head: str, file: str) -> str:
+    entry = git(seed, "ls-tree", "-lz", head, "--", ":(literal)" + file)
+    if not entry.startswith((b"100644 blob ", b"100755 blob ")):
+        raise ConniveError("scenario", "The target file must be a tracked regular file on the pinned base")
+    if int(entry.split(b"\t", 1)[0].split()[-1]) > MAX_BYTES:
+        raise ConniveError("scenario", "The target file exceeds 256 KiB")
+    raw = git(seed, "cat-file", "blob", f"{head}:{file}")
+    try:
+        source = raw.decode("utf-8")
+    except UnicodeError:
+        raise ConniveError("scenario", "The target file must be UTF-8 text") from None
+    return source

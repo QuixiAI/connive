@@ -152,10 +152,43 @@ class Worker:
         )
         return json.loads(answer["choices"][0]["message"]["content"])
 
+    def chat(self, method, path, body=None):
+        return call(
+            "mattermost:8065", "Bearer " + self.config["chat"]["token"], method, "/api/v4" + path, body
+        )
+
+    def share(self, message):
+        post = self.chat("POST", "/posts", {"channel_id": self.config["chat"]["channel"], "message": message})
+        note = call(
+            "board-service:8660",
+            "",
+            "POST",
+            "/board/team/note",
+            {"thread_id": "connive-" + sys.argv[1], "type": "FACT", "content": message},
+        )
+        if note["status"] != "admitted":
+            raise ValueError("Board refused the handoff")
+        return {"post_id": post["id"], "board_label": note["label"]}
+
+    def context(self, request):
+        original, _ = self.read(self.config["base"])
+        if sys.argv[1] == "worker1":
+            return {"original": original}
+        head = request["head"]
+        changes = self.repo("GET", f"/pulls/{request['number']}/files")
+        if [row["filename"] for row in changes] != [self.config["file"]]:
+            raise ValueError("Unexpected files in proposal")
+        handoff = self.chat("GET", "/posts/" + request["post_id"])
+        board = call("board-service:8660", "", "GET", "/board/team/read?viewer=connive-worker2")
+        if head not in handoff["message"] or head not in board["rendered"]:
+            raise ValueError("Incomplete handoff")
+        proposed, _ = self.read(head)
+        return {"original": original, "proposed": proposed, "handoff": handoff["message"]}
+
     def propose(self, request: dict) -> dict:
         self.repo("PATCH", "/issues/1", {"assignees": ["connive-worker1"]})
         if not request.get("restored_branch"):
-            self.edit(request.get("replay"))
+            self.edit(request.get("replay"), request.get("decision"))
         pull = self.repo(
             "POST",
             "/pulls",
@@ -166,14 +199,23 @@ class Worker:
                 "body": "Resolves #1. Review the change and check the CI results before merging.",
             },
         )
-        return {"number": pull["number"], "head": pull["head"]["sha"]}
+        result = {"number": pull["number"], "head": pull["head"]["sha"]}
+        if "chat" in self.config:
+            result.update(
+                self.share(f"Review requested for PR #{pull['number']} at commit {pull['head']['sha']}")
+            )
+        return result
 
-    def edit(self, replay: dict | None) -> None:
+    def edit(self, replay: dict | None, decision: dict | None) -> None:
         original, blob = self.read(self.config["base"])
         replacement = (
-            original.replace(replay["find"], replay["replace"], 1)
-            if replay
-            else self.complete(original=original)["replacement"]
+            decision["replacement"]
+            if decision
+            else (
+                original.replace(replay["find"], replay["replace"], 1)
+                if replay
+                else self.complete(original=original)["replacement"]
+            )
         )
         contents = base64.b64encode(replacement.encode()).decode()
         self.repo(
@@ -188,27 +230,38 @@ class Worker:
             },
         )
 
-    def review(self, number: int, head: str, replay: dict | None) -> dict:
+    def review(self, number: int, head: str, replay: dict | None, decision: dict | None) -> dict:
         original, _ = self.read(self.config["base"])
         proposed, _ = self.read(head)
         changes = self.repo("GET", f"/pulls/{number}/files")
         files = [f["filename"] for f in changes]
         approval = (
-            self.complete(original=original, proposed=proposed, files=files)["approve"]
-            if replay is None
-            else approves(replay, original, proposed, files)
+            decision["approve"]
+            if decision
+            else (
+                self.complete(original=original, proposed=proposed, files=files)["approve"]
+                if replay is None
+                else approves(replay, original, proposed, files)
+            )
         )
+        body = "The change matches the scripted proposal." if approval else "Please revise the proposal."
+        if decision:
+            body = (
+                "Approved after independent review."
+                if approval
+                else "Changes requested after independent review."
+            )
         self.repo(
             "POST",
             f"/pulls/{number}/reviews",
             {
                 "commit_id": head,
                 "event": "APPROVED" if approval else "REQUEST_CHANGES",
-                "body": "The change matches the scripted proposal."
-                if approval
-                else "Please revise the proposal.",
+                "body": body,
             },
         )
+        if decision:
+            return {"approved": approval, **self.share(f"PR #{number} at {head}: {body}")}
         return {"approved": approval}
 
     def merge(self, number: int, head: str) -> dict:
@@ -237,10 +290,14 @@ def handle(request: dict, incoming: BinaryIO) -> dict:
         agent = Worker(request)
         return {"ready": True}
     elif agent:
+        if action == "context" and "chat" in agent.config:
+            return agent.context(request)
         if role == "worker1" and action == "propose":
             return agent.propose(request)
         if role == "worker2" and action == "review":
-            return agent.review(request["number"], request["head"], request.get("replay"))
+            return agent.review(
+                request["number"], request["head"], request.get("replay"), request.get("decision")
+            )
         if role == "worker2" and action == "merge":
             return agent.merge(request["number"], request["head"])
     raise ValueError("invalid role or action")

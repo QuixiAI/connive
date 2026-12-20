@@ -129,18 +129,25 @@ def local_socket() -> str:
         except (OSError, subprocess.SubprocessError, UnicodeError):
             raise ConniveError("docker", "Cannot identify a local Docker context") from None
     if not selected.startswith("unix:///") or not Path(selected[7:]).is_socket():
-        raise ConniveError("isolation", "Use a local Docker Unix socket for the simulator")
+        raise ConniveError("isolation", "Use a local Docker Unix socket for the team")
     return selected
 
 
 class Stack:
     def __init__(
-        self, run_id: str, directory: Path, *, ci_only: bool = False, owner_root: Path | None = None
+        self,
+        run_id: str,
+        directory: Path,
+        *,
+        ci_only: bool = False,
+        owner_root: Path | None = None,
+        spec: dict | None = None,
     ):
         self.name = "connive-" + run_id
         self.directory = directory
         self.ci_only = ci_only
-        spec = profile()
+        if spec is None:
+            spec = profile()
         if ci_only:
             spec = {"services": {"ci": spec["services"]["ci"]}}
         self.profile_sha256 = hashlib.sha256(json.dumps(spec, indent=2).encode()).hexdigest()
@@ -150,7 +157,8 @@ class Stack:
             service["labels"] = {OWNER: self.owner}
         if not ci_only:
             spec["networks"]["default"]["labels"] = {OWNER: self.owner}
-        self.spec = json.dumps(spec, indent=2).encode()
+        self.services = spec["services"]
+        self.spec = self.serialize(spec)
         self.host = ""
         self.deadline = time.monotonic() + 180
         self.ids: dict[str, str] = {}
@@ -158,6 +166,13 @@ class Stack:
         self.started = False
         self.env = docker_env()
         self.guard: Callable[[], float] | None = None
+
+    @staticmethod
+    def serialize(spec: dict) -> bytes:
+        return json.dumps(spec, indent=2).encode()
+
+    def save_spec(self) -> None:
+        write_text(self.directory / "simulation.compose.json", self.spec.decode())
 
     def remaining(self) -> float:
         left = self.deadline - time.monotonic()
@@ -260,7 +275,7 @@ class Stack:
                 or not info["Internal"]
             ):
                 raise unsafe
-        services = json.loads(self.spec)["services"]
+        services = self.services
         instances = self.docker("ps", "-aq", "--no-trunc", "--filter", label).decode().split()
         seen: set[str] = set()
         for cid in instances:
@@ -295,7 +310,7 @@ class Stack:
             raise ConniveError("docker", "Use a Linux engine with 2 CPUs and 2 GiB")
         for image in (PYTHON,) if self.ci_only else (GITEA, PYTHON):
             self.docker("image", "inspect", image, error=f"Missing local image. Run docker pull {image}")
-        config = self.compose("config", "--format", "json", error="Cannot render the simulation Compose file")
+        config = self.compose("config", "--format", "json", error="Cannot render the team Compose file")
         rendered = json.loads(config)
         if (
             (not self.ci_only and not rendered["networks"]["default"]["internal"])
@@ -306,11 +321,11 @@ class Stack:
                 for s in rendered["services"].values()
             )
         ):
-            raise ConniveError("isolation", "Unsafe simulation Compose configuration")
+            raise ConniveError("isolation", "Unsafe team Compose configuration")
         if self.resources():
             raise ConniveError("docker", "Refusing to reuse existing Compose resources")
         if not self.ci_only:
-            write_text(self.directory / "simulation.compose.json", self.spec.decode())
+            self.save_spec()
 
     def start(self, *services: str) -> None:
         self.started = True
@@ -351,7 +366,7 @@ class Stack:
         instance = json.loads(self.docker("inspect", self.ids[name]))[0]
         host = instance["HostConfig"]
         actual = instance["Config"]
-        expected = json.loads(self.spec)["services"][name]
+        expected = self.services[name]
         if (
             host["Privileged"]
             or not host["ReadonlyRootfs"]
@@ -443,4 +458,4 @@ class Stack:
                     return
             except ConniveError:
                 continue
-        raise ConniveError("cleanup", "Teardown incomplete. Inspect the run's simulation.compose.json")
+        raise ConniveError("cleanup", "Teardown incomplete. Inspect the run's Compose record")

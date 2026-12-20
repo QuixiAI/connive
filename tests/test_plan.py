@@ -115,6 +115,9 @@ class PlanningTests(LocalProject):
         stack = yaml.safe_load((work / "compose.yaml").read_text())
         self.assertIn("egress-filter", stack["services"])
         self.assertIn("agent-worker3", stack["services"])
+        proxy = stack["services"]["egress-proxy"]["environment"]
+        self.assertEqual(proxy["UPSTREAM_AGENT_HARNESS"], "${AGENT_HARNESS:-claude}")
+        self.assertEqual(proxy["UPSTREAM_MAX_MODEL_TOKENS"], "4521")
         self.assertTrue(stack["networks"]["ci"]["internal"])
         self.assertNotIn(":-/var/run/docker.sock", (work / "compose.yaml").read_text())
         self.assertFalse(marker.exists())

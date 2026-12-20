@@ -6,8 +6,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+
+from connive.runs import locked
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/query-engine"
 
@@ -88,6 +91,16 @@ class LocalProject(unittest.TestCase):
 
 class EvaluationProject(LocalProject):
     """Create a real, replayed local delivery for a later evaluation."""
+
+    def wait_for_run_lock(self):
+        # A surviving Compose up/down retains the lease until it exits.
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            with locked(self.run_dir, busy_ok=True) as owner:
+                if owner:
+                    return
+            time.sleep(0.1)
+        self.fail("Compose never released the run lock")
 
     def setUp(self):
         super().setUp()

@@ -1,0 +1,7 @@
+{
+  "file": "examples/query-engine/engine.py",
+  "endpoint": "http://127.0.0.1:18763/v1/chat/completions",
+  "model": "connive-local",
+  "bounds": {"max_input_tokens": 6144, "max_output_tokens": 2048},
+  "prices_usd_per_million": {"input": "0", "cached_input": "0", "cache_creation": "0", "output": "0"}
+}
