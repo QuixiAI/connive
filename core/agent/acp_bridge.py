@@ -636,8 +636,32 @@ def serve_connection(client_sock, peer_id):
 
     def watch_session():
         nonlocal end_reason
+        rescue_marker = Path(sock_path).parent / 'rescue.json'
         while not watcher_stop.wait(0.1):
             # What the worker leaves in its directory must not end this watch: retirement depends on it.
+            try:
+                if rescue_marker.is_file() and not rescue_marker.is_symlink():
+                    try:
+                        rescue_info = json.loads(rescue_marker.read_text(encoding='utf-8'))
+                    except (OSError, ValueError):
+                        rescue_info = {}
+                    rescue_marker.unlink(missing_ok=True)
+                    snapshot = turn / f'rescue-{int(time.time() * 1000)}.json'
+                    snapshot.write_text(json.dumps({
+                        'rescued_at': time.time(),
+                        'turn': turn.name,
+                        'reason': rescue_info.get('reason', 'operator rescue'),
+                        'instruction': rescue_info.get('instruction', ''),
+                    }, indent=2) + '\n', encoding='utf-8')
+                    sys.stderr.write(f'[acp-bridge] rescuing turn {turn.name} (same agent ID, rewinding & reloading)\n')
+                    interrupt_turn()
+                    # Reset connection WITHOUT setting end_reason='retire' so the slot reloads under the same ID.
+                    try: client_sock.shutdown(socket.SHUT_RDWR)
+                    except OSError: pass
+                    end_child()
+                    return
+            except Exception as error:
+                sys.stderr.write(f'[acp-bridge] rescue check failed: {type(error).__name__}: {error}\n')
             try:
                 if tap and read_interrupt(Path(sock_path).parent, turn.name):
                     interrupt_turn()

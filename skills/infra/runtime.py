@@ -7,6 +7,7 @@ import copy
 import datetime
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import signal
@@ -29,6 +30,16 @@ AT_ATTEMPTS = 3
 AT_RETRY_SECONDS = 30.0
 
 
+def _prefixes_for_harness(harness_config, harness: str) -> dict[str, str]:
+    if harness in harness_config.DEFAULT_VERSIONS:
+        return harness_config.mcp_tool_prefixes(harness)
+    return {
+        'MCP_BOARD': 'mcp__connive-swarm__',
+        'MCP_GITEA': 'mcp__connive-swarm__',
+        'MCP_MATTERMOST': 'mcp__connive-swarm__',
+    }
+
+
 def mcp_tool_prefixes(run_config: RunConfig) -> dict[str, str]:
     """What the workers' harness puts before each MCP server's tool names (core/agent/harness_config.py):
     the prompts a skill renders name the tools as the workers call them (${MCP_BOARD}, ${MCP_GITEA},
@@ -38,7 +49,18 @@ def mcp_tool_prefixes(run_config: RunConfig) -> dict[str, str]:
     spec.loader.exec_module(harness_config)
     harness = ((run_config.agent.get('environment') or {}).get('AGENT_HARNESS') or os.environ.get('AGENT_HARNESS')
                or harness_config.load_config(resolve=False).harness)
-    return harness_config.mcp_tool_prefixes(harness)
+    return _prefixes_for_harness(harness_config, harness)
+
+
+def mcp_tool_prefixes_by_agent(run_config: RunConfig) -> dict[str, dict[str, str]]:
+    """Per-agent MCP tool prefixes when a swarm mixes harnesses across slots."""
+    raw = run_config.agent.get('harnesses')
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    spec = importlib.util.spec_from_file_location('connive_harness_config', ROOT / 'core/agent/harness_config.py')
+    harness_config = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(harness_config)
+    return {str(slot): _prefixes_for_harness(harness_config, str(kind)) for slot, kind in raw.items()}
 
 
 def _encode_state(value: Any) -> Any:
@@ -97,6 +119,7 @@ class Runtime:
                                                   workers=host.slots())
         self.end = float(self.run_config.seconds)
         self.mcp_tool_prefixes = mcp_tool_prefixes(self.run_config)
+        self.mcp_tool_prefixes_by_agent = mcp_tool_prefixes_by_agent(self.run_config)
         self.directory = Path(directory or getattr(host, 'directory', self.run_config.directory))
         self.directory.mkdir(parents=True, exist_ok=True)
         (self.directory / 'runs').mkdir(parents=True, exist_ok=True)
@@ -157,6 +180,7 @@ class Runtime:
         self._run_seq = max((int(path.name.split('-', 1)[0]) for path in (self.directory / 'runs').iterdir()
                              if path.name.split('-', 1)[0].isdigit()), default=0)
         self._schedule_errors: dict[str, str] = {}
+        self._control_revision: int = -1
         self.errors: list[tuple[str, str]] = []
         self.runs: list[dict[str, Any]] = []
         self.stop_requested: dict[str, Any] | None = None
@@ -462,11 +486,54 @@ class Runtime:
         with self._lock:
             self.errors.append((hook_name, message))
 
+    def _sync_run_control(self, now: float) -> None:
+        """Hot-reload control/run.json revisions so deadline extensions dynamically reschedule `at` hooks."""
+        control_env = os.environ.get('CONNIVE_RUN_CONTROL_FILE')
+        control_path = Path(control_env) if control_env else (Path(self.run_config.data) / 'control' / 'run.json')
+        if not control_path.is_file():
+            return
+        try:
+            data = json.loads(control_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, dict):
+            return
+        rev = int(data.get('revision', 0))
+        if rev == self._control_revision:
+            return
+        self._control_revision = rev
+        end_ms = data.get('end_ms')
+        start_ms = data.get('start_ms')
+        if end_ms is None:
+            self.end = math.inf
+            return
+        if start_ms is None:
+            return
+        new_end = max(1.0, (int(end_ms) - int(start_ms)) / 1000.0)
+        if new_end != self.end:
+            extended = new_end > self.end
+            self.end = new_end
+            if extended:
+                for hook in self.hooks:
+                    if hook.kind != 'at':
+                        continue
+                    try:
+                        target = self._eval_time(hook.when)
+                    except Exception:
+                        continue
+                    entry = self.schedule.get(hook.name)
+                    if isinstance(entry, dict) and entry.get('fired') and target > now:
+                        entry['fired'] = False
+                        entry.pop('retry_at', None)
+                self._save_schedule()
+            self.log('runtime', f'reloaded control/run.json rev={rev} end={self.end:g}s')
+
     # ---- single poll & tick
     def step(self, *, sync: bool = False) -> int:
         """Process all pending events and due timers once. Returns number of hooks dispatched."""
         dispatched = 0
         now = self.now()
+        self._sync_run_control(now)
 
         # 1. Poll and process events
         events = self.host.poll_events()
@@ -509,6 +576,8 @@ class Runtime:
     def _due(self, hook: HookSpec, now: float) -> bool:
         """Whether a timed hook fires now; advances its cursor in the schedule when it does."""
         if hook.kind == 'at':
+            if math.isinf(self.end):
+                return False
             target = self._eval_time(hook.when)
             entry = self.schedule.setdefault(hook.name, {'fired': False})
             if entry.get('fired') or entry.get('running') or now < max(target, float(entry.get('retry_at', 0.0))):

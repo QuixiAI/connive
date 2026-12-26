@@ -63,13 +63,15 @@ class Adapter:
         for name in ('CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR',
                      'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'):
             env.pop(name, None)
+        composable = os.environ.get('HARNESS_MODE', 'benchmark').strip().lower() == 'composable'
         command = [os.environ.get('CLAUDE_BIN', '/usr/local/bin/claude-wrapped'), '--print',
             '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
             '--include-partial-messages', '--replay-user-messages', '--permission-mode', 'bypassPermissions',
-            '--model', settings.model, '--effort', settings.reasoning_effort,
-            '--tools', ','.join(TOOLS), '--strict-mcp-config',
-            '--mcp-config', str(config_dir() / 'mcp.json'), '--settings', str(config_dir() / 'settings.json'),
-            '--resume' if resume else '--session-id', self.session_id]
+            '--model', settings.model, '--effort', settings.reasoning_effort]
+        if not composable:
+            command.extend(['--tools', ','.join(TOOLS), '--strict-mcp-config'])
+        command.extend(['--mcp-config', str(config_dir() / 'mcp.json'), '--settings', str(config_dir() / 'settings.json'),
+            '--resume' if resume else '--session-id', self.session_id])
         self.process = subprocess.Popen(command, cwd=Path.cwd(), env=env, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=sys.stderr)
         self.reader = threading.Thread(target=self.read_native, daemon=True)

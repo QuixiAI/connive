@@ -144,7 +144,7 @@ class PlanningTests(LocalProject):
             ("team.workers", 9999),
             ("team.harness", "other"),
             ("team.harness_version", "latest"),
-            ("team.coordination", "lead"),
+            ("team.coordination", "invalid"),
             ("team.model", "invalid model"),
             ("team.reasoning_effort", "surprise"),
             ("team.typo", 7),

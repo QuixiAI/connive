@@ -184,9 +184,13 @@ class SkillContext:
             raise Cancelled()
 
     # ---- prompts & logging
-    def prompt(self, name: str, **variables: Any) -> str:
-        # Every prompt may name MCP tools as the workers' harness does: `${MCP_BOARD}board_write`.
-        return self._runtime.config.render_prompt(name, {**self._runtime.mcp_tool_prefixes, **variables})
+    def prompt(self, name: str, *, agent: AgentHandle | str | None = None, **variables: Any) -> str:
+        # Every prompt may name MCP tools as the target worker's harness does: `${MCP_BOARD}board_write`.
+        prefixes = self._runtime.mcp_tool_prefixes
+        if agent is not None:
+            slot = agent.name if isinstance(agent, AgentHandle) else str(agent)
+            prefixes = getattr(self._runtime, 'mcp_tool_prefixes_by_agent', {}).get(slot, prefixes)
+        return self._runtime.config.render_prompt(name, {**prefixes, **variables})
 
     def log(self, message: str) -> None:
         self._runtime.log(self.hook_name, str(message))
@@ -266,6 +270,12 @@ class SkillContext:
         if done:
             self.log(f'{handle.name} (@{account}) terminated: {note}')
         return done
+
+    def spawn_worker(self, spec: dict[str, Any]) -> dict[str, Any]:
+        """Dynamically provision and register a new worker slot (enforcing max_workers)."""
+        result = self._runtime.host.spawn_worker(dict(spec))
+        self.log(f'spawned dynamic worker {result.get("name")}')
+        return result
 
     def repo_head(self) -> str:
         return self._runtime.host.head()

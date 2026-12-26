@@ -21,7 +21,7 @@
 # time-stamped lines with each stream's timing, so stalls can be timed: Messages calls as
 # "usage", Responses calls as "usage-responses" (their input count includes cached tokens).
 
-import datetime, gzip, http.client, http.server, json, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
+import datetime, fnmatch, gzip, hmac, http.client, http.server, json, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from code_mode_limits import (
@@ -33,16 +33,97 @@ from code_mode_limits import (
 )
 from usage_meter import FINAL_LABEL, UsageLedger, agent_identity, is_model_path, normalize_usage, parse_usage
 
+def _valid_http_url(url):
+    if not isinstance(url, str) or not url.strip():
+        return False
+    try:
+        parts = urllib.parse.urlsplit(url.strip())
+        return parts.scheme in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        return False
+
+
+def _load_routes(raw_json):
+    if not raw_json:
+        return {}
+    try:
+        parsed = json.loads(raw_json)
+    except ValueError as exc:
+        sys.exit(f"FATAL: UPSTREAM_ROUTES_JSON is not valid JSON: {exc}")
+    if not isinstance(parsed, dict):
+        sys.exit("FATAL: UPSTREAM_ROUTES_JSON must be a JSON object keyed by worker identity")
+    routes = {}
+    for key, cfg in parsed.items():
+        if not isinstance(cfg, dict):
+            continue
+        target = str(cfg.get("upstream", "")).strip()
+        if target and not _valid_http_url(target):
+            sys.exit(f"FATAL: UPSTREAM_ROUTES_JSON[{key!r}].upstream must be an http:// or https:// URL")
+        token = str(cfg.get("auth_token") or "").strip()
+        if not token and cfg.get("auth_token_env"):
+            token = os.environ.get(str(cfg["auth_token_env"]), "").strip()
+        routes[str(key)] = {
+            "upstream": target,
+            "auth_token": token,
+            "auth_style": str(cfg.get("auth_style") or "").strip().lower(),
+            "harness": str(cfg.get("harness") or "").strip(),
+            "model": str(cfg.get("model") or "").strip(),
+            "allowed_endpoints": tuple(
+                str(p).strip() for p in (cfg.get("allowed_endpoints") or ()) if str(p).strip()
+            ),
+            "disabled_tools": frozenset(
+                str(t).strip() for t in (cfg.get("disabled_tools") or ()) if str(t).strip()
+            ),
+            "tool_output_bytes": int(cfg.get("tool_output_bytes") or 0),
+        }
+    return routes
+
+
+UPSTREAM_ROUTES = _load_routes(os.environ.get("UPSTREAM_ROUTES_JSON", "").strip())
 UPSTREAM = os.environ.get("UPSTREAM", "").strip()
+if not UPSTREAM and UPSTREAM_ROUTES:
+    default_route = UPSTREAM_ROUTES.get("default") or next(iter(UPSTREAM_ROUTES.values()))
+    UPSTREAM = default_route.get("upstream", "")
 if not UPSTREAM:
     sys.exit("FATAL: UPSTREAM is not set (the LLM endpoint to forward to)")
-try:
-    _upstream_parts = urllib.parse.urlsplit(UPSTREAM)
-    _upstream_ok = _upstream_parts.scheme in ("http", "https") and bool(_upstream_parts.hostname)
-except ValueError:
-    _upstream_ok = False
-if not _upstream_ok:
+if not _valid_http_url(UPSTREAM):
     sys.exit("FATAL: UPSTREAM must be an http:// or https:// URL with a host")
+UPSTREAM_ALLOWED_ENDPOINTS = tuple(
+    p.strip() for p in os.environ.get("UPSTREAM_ALLOWED_ENDPOINTS", "").split(",") if p.strip()
+)
+PROXY_INTERNAL_AUTH = (
+    os.environ.get("PROXY_INTERNAL_AUTH") or os.environ.get("SECRET_SERVICE_INTERNAL_AUTH") or ""
+).strip()
+_LIMITS_LOCK = threading.Lock()
+
+
+def resolve_route(agent):
+    """Resolve effective upstream URL, auth, harness, model, and endpoint rules for one worker."""
+    route = UPSTREAM_ROUTES.get(agent) or UPSTREAM_ROUTES.get("default") or {}
+    return {
+        "upstream": route.get("upstream") or UPSTREAM,
+        "auth_token": route.get("auth_token") if route.get("auth_token") else UPSTREAM_AUTH_TOKEN,
+        "auth_style": route.get("auth_style") or UPSTREAM_AUTH_STYLE,
+        "harness": route.get("harness") or AGENT_HARNESS,
+        "model": route.get("model") or AGENT_MODELS.get(agent, ""),
+        "allowed_endpoints": route.get("allowed_endpoints") or UPSTREAM_ALLOWED_ENDPOINTS,
+        "disabled_tools": route.get("disabled_tools") or UPSTREAM_DISABLED_TOOLS,
+        "tool_output_bytes": route.get("tool_output_bytes") or TOOL_OUTPUT_BYTES,
+    }
+
+
+def estimate_worst_case_tokens(body, payload_dict=None, path=''):
+    """Conservative upper-bound token estimate for atomic pre-dispatch reservation."""
+    input_est = max(1, len(body) // 4)
+    if isinstance(payload_dict, dict):
+        for key in ("max_output_tokens", "max_tokens", "max_completion_tokens"):
+            val = payload_dict.get(key)
+            if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+                return input_est + val
+    if path and not is_model_path(path):
+        return input_est
+    output_est = MAX_OUTPUT_TOKENS if MAX_OUTPUT_TOKENS > 0 else 4096
+    return input_est + output_est
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "4180"))
 LISTEN_HOST = os.environ.get("LISTEN_HOST", "127.0.0.1")
 UPSTREAM_AUTH_TOKEN = os.environ.get("UPSTREAM_AUTH_TOKEN", "").strip()
@@ -546,11 +627,12 @@ def _origin(url):
 
 
 class _SameOriginRedirects(urllib.request.HTTPRedirectHandler):
-    """Follow a redirect only within UPSTREAM's origin. urllib repeats the request's headers, the
-    credential among them, to wherever a redirect points; any other redirect is the client's to see."""
+    """Follow a redirect only within the request's upstream origin. urllib repeats the request's headers,
+    the credential among them, to wherever a redirect points; any other redirect is the client's to see."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if _origin(newurl) is None or _origin(newurl) != _origin(UPSTREAM):
+        base = _origin(req.full_url) or _origin(UPSTREAM)
+        if _origin(newurl) is None or _origin(newurl) != base:
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -589,7 +671,7 @@ COUNT_TOKENS = '/messages/count_tokens'
 MODEL_LIST = re.compile(r'/models(/[A-Za-z0-9._:@+-]+)?$')
 
 
-def forwarded_endpoint(method, target, raw=False):
+def forwarded_endpoint(method, target, raw=False, extra_patterns=()):
     """'model' for a model call, 'other' for another endpoint the proxy forwards, else None. The path
     must be one a gateway reads as it is: no percent-encoding, no empty segment."""
     path = target.split('?', 1)[0].rstrip('/')
@@ -600,9 +682,11 @@ def forwarded_endpoint(method, target, raw=False):
             return 'model'
         if path.endswith(COUNT_TOKENS):
             return 'other'
-        return None
     if method == 'GET' and MODEL_LIST.search(path):
         return 'other'
+    for pattern in extra_patterns or ():
+        if fnmatch.fnmatch(path, pattern):
+            return 'model' if method == 'POST' else 'other'
     return None
 
 
@@ -668,7 +752,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_header(key, value)
 
     def _stream_response(self, response, rid, sent, headers_at, code_mode_tokens=0,
-                         metered=False, agent='unlabelled', request_model=None, raw=False):
+                         metered=False, agent='unlabelled', request_model=None, raw=False,
+                         reservation_id=None):
         self.close_connection = True
         written = events = received = 0
         recorded_in_try = False
@@ -812,9 +897,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f'first_byte={t["first_byte"]}s duration={t["duration"]}s max_gap={t["max_gap"]}s')
             if metered:
                 normalized = normalize_usage(self.path, call["usage"]) if call["usage"] else None
-                LEDGER.record(agent, self.path, response.status, request_model, normalized)
+                LEDGER.settle(reservation_id, agent, self.path, response.status, request_model, normalized)
                 if normalized:
                     log(f"[proxy {rid}] USAGE agent={agent} " + json.dumps(normalized, separators=(',', ':')))
+            elif reservation_id:
+                LEDGER.release(reservation_id)
             if call.get("api") == "responses" or (not call["id"] and '/responses' in self.path):
                 log(f'[proxy {rid}] usage-responses ' + json.dumps(dict(id=call["id"], ended=call["ended"] or "unfinished",
                                                                        usage=call["usage"], timing=timing())))
@@ -836,9 +923,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not recorded_in_try:
                 if metered:
                     normalized = normalize_usage(self.path, call["usage"]) if call["usage"] else None
-                    LEDGER.record(agent, self.path, response.status, request_model, normalized)
+                    LEDGER.settle(reservation_id, agent, self.path, response.status, request_model, normalized)
                     if normalized:
                         log(f"[proxy {rid}] USAGE agent={agent} " + json.dumps(normalized, separators=(',', ':')))
+                elif reservation_id:
+                    LEDGER.release(reservation_id)
                 if call.get("api") == "responses" or (not call["id"] and '/responses' in self.path):
                     log(f'[proxy {rid}] usage-responses ' + json.dumps(dict(id=call["id"], ended=call["ended"] or "unfinished",
                                                                            usage=call["usage"], timing=timing())))
@@ -847,6 +936,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                  usage=call["usage"], timing=timing())))
 
     def _proxy(self):
+        global MAX_MODEL_TOKENS
         deadline = time.monotonic() + REQUEST_TIMEOUT_SECONDS
         src_ip = self.client_address[0] if self.client_address else "?"
         src_port = self.client_address[1] if self.client_address else 0
@@ -865,7 +955,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b"ok\n")
             return
         if self.path == "/usage" and self.command == "GET":
-            usage_payload = json.dumps(dict(LEDGER.snapshot(), limit=MAX_MODEL_TOKENS)).encode()
+            with _LIMITS_LOCK:
+                current_limit = MAX_MODEL_TOKENS
+            usage_payload = json.dumps(dict(LEDGER.snapshot(), limit=current_limit)).encode()
             self.close_connection = True
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -873,6 +965,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(usage_payload)
+            return
+        if self.path == "/admin/limits" and self.command == "POST":
+            supplied = (self.headers.get("X-Internal-Auth") or "").strip()
+            if not PROXY_INTERNAL_AUTH or not hmac.compare_digest(supplied, PROXY_INTERNAL_AUTH):
+                self._refuse(403, "forbidden", "internal auth required")
+                return
+            try:
+                cl = int(self.headers.get("Content-Length", "0"))
+                raw_admin = self.rfile.read(cl) if cl > 0 else b"{}"
+                payload = json.loads(raw_admin.decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("object required")
+            except (ValueError, OSError):
+                self._refuse(400, "invalid_request", "invalid JSON payload")
+                return
+            with _LIMITS_LOCK:
+                if "max_model_tokens" in payload and payload["max_model_tokens"] is not None:
+                    MAX_MODEL_TOKENS = max(0, int(payload["max_model_tokens"]))
+                elif "add_tokens" in payload and payload["add_tokens"] is not None:
+                    MAX_MODEL_TOKENS = max(0, MAX_MODEL_TOKENS + int(payload["add_tokens"]))
+                updated = MAX_MODEL_TOKENS
+            resp_bytes = json.dumps({"max_model_tokens": updated}).encode()
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(resp_bytes)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(resp_bytes)
             return
         final = self.path == FINAL_PREFIX or self.path.startswith(FINAL_PREFIX + '/') or self.path.startswith(FINAL_PREFIX + '?')
         raw = final or self.path == RAW_PREFIX or self.path.startswith(RAW_PREFIX + '/') or self.path.startswith(RAW_PREFIX + '?')
@@ -883,17 +1004,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.path = self.path[len(FINAL_PREFIX if final else RAW_PREFIX):] or '/'
             if not self.path.startswith('/'):
                 self.path = '/' + self.path
-        endpoint = forwarded_endpoint(self.command, self.path, raw)
-        if endpoint is None:
-            log(f"[proxy {rid}] {self.command} {self.path.split('?', 1)[0][:200]!r} refused: not an endpoint this proxy forwards")
-            self._refuse(404, 'not_found', 'this proxy forwards model requests only')
-            return
         agent = agent_identity({k.lower(): v for k, v in self.headers.items()})
         exempt = final and os.path.exists(FINAL_OPEN_FILE)
         if exempt:
             agent = FINAL_LABEL
         elif raw and agent == 'unlabelled':
             agent = 'project'
+        route = resolve_route(agent)
+        endpoint = forwarded_endpoint(self.command, self.path, raw, route["allowed_endpoints"])
+        if endpoint is None:
+            log(f"[proxy {rid}] {self.command} {self.path.split('?', 1)[0][:200]!r} refused: not an endpoint this proxy forwards")
+            self._refuse(404, 'not_found', 'this proxy forwards model requests only')
+            return
         metered = endpoint == 'model'
         request_model = None
         te = self.headers.get("Transfer-Encoding", "").lower()
@@ -920,35 +1042,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if "chunked" not in te and len(body) != length:
             self._refuse(400, 'invalid_request', 'the request body is shorter than its Content-Length')
             return
-        # Decided once the request has arrived whole: a client that is still sending when the
-        # connection closes sees a broken connection instead of this answer.
-        if metered and not exempt and MAX_MODEL_TOKENS > 0 and LEDGER.budget_tokens() >= MAX_MODEL_TOKENS:
-            self._refuse(429, 'budget_exhausted', f'the team\'s model token budget ({MAX_MODEL_TOKENS} tokens) is spent')
-            return
+        # Decided once the request has arrived whole: reserve worst-case tokens atomically so
+        # concurrent workers cannot race past MAX_MODEL_TOKENS.
         ct = self.headers.get("Content-Type", "")
         raised_from = fallback = None
         code_mode_request = False
+        parsed_payload = None
+        route_disabled_tools = route["disabled_tools"]
+        route_harness = route["harness"]
+        route_tool_bytes = route["tool_output_bytes"]
+        route_model = route["model"]
         # A model request's body is read as JSON whatever its Content-Type says, so its limits always apply.
         if raw and body and (metered or "json" in ct.lower()):
             try:
                 parsed = json.loads(body)
-                if isinstance(parsed, dict) and isinstance(parsed.get('model'), str):
-                    request_model = parsed['model']
+                if isinstance(parsed, dict):
+                    parsed_payload = parsed
+                    if isinstance(parsed.get('model'), str):
+                        request_model = parsed['model']
             except ValueError:
                 pass
-        elif body and self.command == 'POST':
+        elif body and self.command == 'POST' and (is_model_path(self.path) or self.path.split('?', 1)[0].rstrip('/').endswith(COUNT_TOKENS)):
             try:
                 d = json.loads(body)
                 if not isinstance(d, dict):
                     raise ValueError('not a JSON object')
+                parsed_payload = d
                 if isinstance(d, dict) and isinstance(d.get('model'), str):
                     request_model = d['model']
                 mutated = False
                 if isinstance(d, dict):
-                    mutated = filter_tool_declarations(d, UPSTREAM_DISABLED_TOOLS)
-                    mutated = filter_disabled_tool_guidance(d, UPSTREAM_DISABLED_TOOLS) or mutated
+                    mutated = filter_tool_declarations(d, route_disabled_tools)
+                    mutated = filter_disabled_tool_guidance(d, route_disabled_tools) or mutated
                     code_mode_request = (
-                        AGENT_HARNESS in ('', 'codex')
+                        route_harness in ('', 'codex')
                         and CODE_MODE_OUTPUT_TOKENS > 0
                         and '/responses' in self.path
                         and has_code_mode_tools(d)
@@ -970,14 +1097,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             if MAX_OUTPUT_TOKENS > 0 and (cap is None or isinstance(cap, int) and cap > MAX_OUTPUT_TOKENS):
                                 d['max_tokens'] = MAX_OUTPUT_TOKENS
                                 mutated = True
-                        if TOOL_OUTPUT_BYTES > 0:
-                            mutated = limit_anthropic_tool_outputs(d, TOOL_OUTPUT_BYTES) or mutated
+                        if route_tool_bytes > 0:
+                            mutated = limit_anthropic_tool_outputs(d, route_tool_bytes) or mutated
                         limit = d.get("max_tokens")
                         if (MESSAGES_MAX_TOKENS and message_path.endswith("/messages")
                                 and type(limit) is int and limit < raised_limit()):
                             raised_from = limit
-                    if metered and agent in AGENT_MODELS and d.get('model') != AGENT_MODELS[agent]:
-                        d['model'] = AGENT_MODELS[agent]
+                    if metered and route_model and d.get('model') != route_model:
+                        d['model'] = route_model
                         request_model = d['model']
                         mutated = True
                     elif isinstance(d.get('model'), str):
@@ -986,8 +1113,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         d.pop("metadata", None)
                         mutated = True
                     if "/responses" in self.path:
-                        if AGENT_HARNESS == 'codex' and message_path.endswith(('/responses', '/responses/compact')):
-                            mutated = limit_tool_outputs(d, TOOL_OUTPUT_BYTES) or mutated
+                        if route_harness == 'codex' and message_path.endswith(('/responses', '/responses/compact')):
+                            mutated = limit_tool_outputs(d, route_tool_bytes) or mutated
                         current_cap = d.get('max_output_tokens')
                         if (MAX_OUTPUT_TOKENS > 0 and self.path.split('?', 1)[0].rstrip('/').endswith('/responses')
                                 and (current_cap is None or
@@ -1034,23 +1161,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 log(f"[proxy {rid}] refused: the request body is not a JSON object the proxy can apply its limits to ({e})")
                 self._refuse(400, 'invalid_request', 'a model request\'s body must be a JSON object')
                 return
+        elif body and self.command == 'POST' and "json" in ct.lower():
+            try:
+                parsed = json.loads(body)
+                if isinstance(parsed, dict):
+                    parsed_payload = parsed
+                    if isinstance(parsed.get('model'), str):
+                        request_model = parsed['model']
+            except ValueError:
+                pass
 
-        url = UPSTREAM.rstrip("/") + self.path
+        reservation_id = None
+        if metered and not exempt:
+            with _LIMITS_LOCK:
+                current_limit = MAX_MODEL_TOKENS
+            if current_limit > 0:
+                est_tokens = estimate_worst_case_tokens(body, parsed_payload, self.path)
+                reservation_id = LEDGER.try_reserve(agent, est_tokens, current_limit)
+                if reservation_id is None:
+                    self._refuse(429, 'budget_exhausted', f'the team\'s model token budget ({current_limit} tokens) is spent')
+                    return
+
+        url = route["upstream"].rstrip("/") + self.path
         out_headers = {k: v for k, v in self.headers.items()
                        if k.lower() not in HOP_BY_HOP and k.lower() not in ("host", "accept-encoding")}
         out_headers["Content-Length"] = str(len(body))
         # An answer the proxy can read: it meters, limits and rewrites only what it can decode.
         out_headers["Accept-Encoding"] = "identity"
-        if UPSTREAM_AUTH_TOKEN:
+        if route["auth_token"]:
             # Replace the worker's local credential only when injection is configured.
             out_headers = {k: v for k, v in out_headers.items()
                            if k.lower() not in ("authorization", "x-api-key", "api-key")}
-            if UPSTREAM_AUTH_STYLE == "api-key":
-                out_headers["api-key"] = UPSTREAM_AUTH_TOKEN
-            elif UPSTREAM_AUTH_STYLE == "x-api-key":
-                out_headers["x-api-key"] = UPSTREAM_AUTH_TOKEN
+            if route["auth_style"] == "api-key":
+                out_headers["api-key"] = route["auth_token"]
+            elif route["auth_style"] == "x-api-key":
+                out_headers["x-api-key"] = route["auth_token"]
             else:
-                out_headers["Authorization"] = f"Bearer {UPSTREAM_AUTH_TOKEN}"
+                out_headers["Authorization"] = f"Bearer {route['auth_token']}"
 
         req = urllib.request.Request(url, data=body, headers=out_headers, method=self.command)
 
@@ -1122,6 +1269,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         agent=agent,
                         request_model=request_model,
                         raw=raw,
+                        reservation_id=reservation_id,
                     )
                     return
                 resp_body = read_upstream_response(resp, deadline)
@@ -1134,7 +1282,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if err is not None:
             log(f"[proxy {rid}] {self.command} {self.path} in={len(body)}b({length}CL,{'chunked' if 'chunked' in te else 'plain'}) UA={ua!r} -> BAD: {err} duration={time.monotonic() - sent:.3f}s")
             if metered:
-                LEDGER.record(agent, self.path, 502, request_model, None)
+                LEDGER.settle(reservation_id, agent, self.path, 502, request_model, None)
+            elif reservation_id:
+                LEDGER.release(reservation_id)
             try:
                 self.send_error(502, f"proxy error: {err}")
             except (BrokenPipeError, ConnectionResetError) as disconnected:
@@ -1167,9 +1317,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             headers = dict((key.lower(), value) for key, value in resp_headers)
             usage = parse_usage(self.path, headers.get('content-type', ''), resp_body,
                                 headers.get('content-encoding', '')) if status < 400 else None
-            LEDGER.record(agent, self.path, status, request_model, usage)
+            LEDGER.settle(reservation_id, agent, self.path, status, request_model, usage)
             if usage:
                 log(f"[proxy {rid}] USAGE agent={agent} " + json.dumps(usage, separators=(',', ':')))
+        elif reservation_id:
+            LEDGER.release(reservation_id)
         log(f"[proxy {rid}] {self.command} {self.path} in={len(body)}b({length}CL,{'chunked' if 'chunked' in te else 'plain'}) UA={ua!r} -> {status} out={len(resp_body)}b duration={time.monotonic() - sent:.3f}s")
         if status >= 400:
             try:

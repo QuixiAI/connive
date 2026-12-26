@@ -32,9 +32,11 @@ def configure(mcp_config=None, deny_tools=None):
     effort = 'off' if config.reasoning_effort == 'none' else config.reasoning_effort
     effective_window = config.effective_prompt_tokens
     key = os.environ.get('PI_PROVIDER_API_KEY') or os.environ.get('ANTHROPIC_API_KEY', 'local-proxy-no-auth')
+    composable = os.environ.get('HARNESS_MODE', 'benchmark').strip().lower() == 'composable'
     write_private(directory / 'models.json', {'providers': {'connive': {
         'api': 'openai-responses', 'baseUrl': base_url, 'apiKey': key, 'authHeader': True,
-        'models': [{'id': model, 'name': model, 'reasoning': True, 'input': ['text'],
+        'models': [{'id': model, 'name': model, 'reasoning': True,
+                    'input': ['text', 'image'] if composable else ['text'],
                     # Pi needs numeric planning metadata. The proxy applies
                     # output_tokens independently as the generation cap.
                     'contextWindow': effective_window, 'maxTokens': 16384,
@@ -58,13 +60,21 @@ def configure(mcp_config=None, deny_tools=None):
             'keepRecentTokens': min(20000, config.compact_tokens // 2)}
     write_private(directory / 'settings.json', settings)
     servers = {}
+    if composable and (directory / 'mcp.json').is_file():
+        try:
+            loaded_mcp = json.loads((directory / 'mcp.json').read_text())
+            if isinstance(loaded_mcp, dict) and isinstance(loaded_mcp.get('mcpServers'), dict):
+                servers.update(loaded_mcp['mcpServers'])
+        except (OSError, ValueError):
+            pass
     if mcp_config is not None:
-        servers = json.loads(Path(mcp_config).read_text())['mcpServers']
-        for server in servers.values():
+        supplied = json.loads(Path(mcp_config).read_text())['mcpServers']
+        for server in supplied.values():
             # Copilot uses milliseconds; Pi's MCP timeout is in seconds.
             server['timeout'] = float(server.get('timeout', 180000)) / 1000
             server.pop('deferTools', None)
             server['exposure'] = 'direct'
+        servers.update(supplied)
         if deny_tools is not None:
             rules = json.loads(Path(deny_tools).read_text())
             if not rules:

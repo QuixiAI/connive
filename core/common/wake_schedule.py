@@ -135,6 +135,18 @@ def describe(schedule) -> str:
     return ', then '.join(parts)
 
 
+def stages(roster) -> list[tuple[int, list]]:
+    """Group a heterogeneous roster into ascending wake stages (stage 0 first, then stage 1, ...)."""
+    buckets: dict[int, list] = {}
+    for entry in roster or ():
+        if isinstance(entry, dict):
+            stage = int(entry.get('wake_stage', 0) or 0)
+        else:
+            stage = int(getattr(entry, 'wake_stage', 0) or 0)
+        buckets.setdefault(stage, []).append(entry)
+    return [(stage, buckets[stage]) for stage in sorted(buckets)]
+
+
 def main(argv: list[str]) -> int:
     command, *rest = argv or ['check']
     try:

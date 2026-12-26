@@ -10,6 +10,8 @@ sentence that says they are not.
 
 from __future__ import annotations
 
+import math
+
 from ..infra.config import SkillConfig, minutes
 from ..infra.context import SkillContext
 
@@ -42,8 +44,8 @@ def register_deadline(
         return lambda cfg: bool(cfg.get('deadline_enabled')) and float(cfg.get(param)) > 0
 
     def within(ctx: SkillContext, param: str) -> bool:
-        """Whether the run is longer than the reminder's time before its end (else it is not given)."""
-        return ctx.end > float(ctx.params[param])
+        """Whether the run is bounded and longer than the reminder's time before its end."""
+        return not math.isinf(ctx.end) and ctx.end > float(ctx.params[param])
 
     @config.at(
         lambda cfg, end: max(0.0, end - float(cfg.get('landing_left'))),

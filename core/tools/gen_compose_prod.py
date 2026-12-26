@@ -11,6 +11,7 @@ Relative paths in the output resolve against core/docker/, the Compose project d
 
 import argparse
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -708,9 +709,152 @@ def join_ci(services, runner):
                     .replace('__CI_NETWORK__', '      - ci\n' if runner else ''))
 
 
-def build(workers=None, benchmark='programbench', settings=None, environ=None, *, require_ci_socket=False):
+def _agent_gpu_block(gpus):
+    if not gpus:
+        return ''
+    if str(gpus).strip().lower() == 'all':
+        selector = '              count: all\n'
+    else:
+        ids = [part.strip() for part in str(gpus).split(',') if part.strip()]
+        quoted = ', '.join(f'"{i}"' for i in ids)
+        selector = f'              device_ids: [{quoted}]\n'
+    return (
+        '    deploy:\n'
+        '      resources:\n'
+        '        reservations:\n'
+        '          devices:\n'
+        '            - driver: nvidia\n'
+        f'{selector}'
+        '              capabilities: [gpu]\n'
+    )
+
+
+NATIVE_PROVIDER_DOMAINS = {
+    'claude': ('api.anthropic.com',),
+    'codex': ('api.openai.com',),
+    'copilot': ('api.githubcopilot.com', 'api.github.com'),
+    'pi': ('openrouter.ai', 'api.anthropic.com', 'api.openai.com'),
+    'omp': ('openrouter.ai', 'api.anthropic.com', 'api.openai.com'),
+    'opencode': ('openrouter.ai', 'api.anthropic.com', 'api.openai.com'),
+    'agy': ('generativelanguage.googleapis.com', 'cloudcode-pa.googleapis.com'),
+    'ori': ('openrouter.ai',),
+}
+
+
+def _roster_native_domains(roster):
+    domains = []
+    for spec in roster or ():
+        if (spec.get('execution') or 'container') == 'host':
+            continue
+        if (spec.get('provider') or '').strip().lower() == 'native':
+            harness = (spec.get('harness') or '').strip().lower()
+            for domain in NATIVE_PROVIDER_DOMAINS.get(harness, ()):
+                if domain not in domains:
+                    domains.append(domain)
+    return domains
+
+
+def _roster_upstream_routes(roster, organization):
+    routes = {}
+    for spec in roster or ():
+        if (spec.get('execution') or 'container') == 'host':
+            continue
+        provider = (spec.get('provider') or '').strip()
+        if provider.lower() == 'native':
+            continue
+        slot = str(spec['name'])
+        key = f'{organization}-{slot}' if organization else slot
+        entry = {}
+        if spec.get('harness'):
+            entry['harness'] = str(spec['harness'])
+        if spec.get('model'):
+            entry['model'] = str(spec['model'])
+        if provider and (provider.startswith('http://') or provider.startswith('https://')):
+            entry['upstream'] = provider
+        if spec.get('allowed_endpoints'):
+            entry['allowed_endpoints'] = list(spec['allowed_endpoints'])
+        if entry:
+            routes[key] = entry
+    return routes
+
+
+def _roster_agent_block(slot, spec, profile, environ, harness_default, mode, base_mounts, entrypoint_line,
+                        *, ingress_enabled=False):
+    harness = (spec.get('harness') or harness_default).strip()
+    image = spec.get('image') or '${AGENT_IMAGE:?AGENT_IMAGE required}'
+    harness_mode = spec.get('harness_mode') or environ.get('HARNESS_MODE', 'composable')
+    role = spec.get('role') or 'peer'
+    extra_env = {
+        'AGENT_NAME': f'${{ORG_NAME}}-{slot}',
+        'AGENT_HARNESS': harness,
+        'HARNESS_MODE': harness_mode,
+        'AGENT_ROLE': role,
+        'ANTHROPIC_API_KEY': f'local-proxy-${{ORG_NAME}}-{slot}',
+        'ACP_IDENTITY_FILE': '/run/connive/identity/current.json',
+        'GITEA_TOKEN_FILE': f'/run/connive/tokens/agent-${{ORG_NAME}}-{slot}.token',
+    }
+    if spec.get('model'):
+        extra_env['LLM_MODEL'] = literal(spec['model'])
+    if spec.get('reasoning_effort'):
+        extra_env['REASONING_EFFORT'] = literal(spec['reasoning_effort'])
+    if harness in ('codex', 'claude', 'copilot', 'pi'):
+        wire = 'messages' if harness == 'claude' else 'responses'
+        extra_env[f'{harness.upper()}_PROVIDER_WIRE_API'] = wire
+    res = spec.get('resources') or {}
+    res_lines = ''
+    if res.get('memory'):
+        mem = str(res['memory']).strip()
+        res_lines += f'    mem_limit: {mem}\n    memswap_limit: {mem}\n'
+    if res.get('cpus'):
+        res_lines += f'    cpus: {float(res["cpus"]):g}\n'
+    gpu_block = _agent_gpu_block(res.get('gpus'))
+    ports_block = ''
+    expose_port = spec.get('expose_port')
+    if ingress_enabled and expose_port is not None:
+        port_int = int(expose_port)
+        if not 1 <= port_int <= 65535:
+            raise ValueError(f'expose_port for {slot} must be 1..65535')
+        # Opt-in preview ingress binds strictly to loopback, never 0.0.0.0.
+        ports_block = f'    ports:\n      - "127.0.0.1:{port_int}:{port_int}"\n'
+
+    mounts = list(base_mounts)
+    if harness in HARNESS_FILES:
+        mounts += [f'../agent/{harness}/{name}:/opt/connive/{harness}/{name}:ro' for name in HARNESS_FILES[harness]]
+    for extra in spec.get('mounts') or ():
+        mounts.append(str(extra))
+    mounts_yaml = ''.join(f'      - {m}\n' for m in mounts)
+    env_yaml = ''.join(f'      {k}: "{v}"\n' for k, v in extra_env.items())
+    return (
+        f'\n  agent-{slot}:\n'
+        f'    <<: *agent-base\n'
+        f'    image: "{image}"\n'
+        f'{res_lines}{gpu_block}{ports_block}{entrypoint_line}'
+        f'    depends_on:\n'
+        f'      bootstrap:\n'
+        f'        condition: service_completed_successfully\n'
+        f'      secret-service:\n'
+        f'        condition: service_healthy\n'
+        f'    environment:\n'
+        f'      <<: *agent-env-base\n'
+        f'{env_yaml}'
+        f'    volumes:\n'
+        f'      - ${{DATA_ROOT:-../../.claude-team-data}}/${{PROFILE}}/agents/${{ORG_NAME}}-{slot}:/opt/data\n'
+        f'      - ${{DATA_ROOT:-../../.claude-team-data}}/${{PROFILE}}/trajectories/${{ORG_NAME}}-{slot}:/opt/trajectories\n'
+        f'      - ${{DATA_ROOT:-../../.claude-team-data}}/${{PROFILE}}/identities/${{ORG_NAME}}-{slot}:/run/connive/identity:ro\n'
+        f'      - ${{DATA_ROOT:-../../.claude-team-data}}/${{PROFILE}}/control:/run/connive/control:ro\n'
+        f'      - ${{DATA_ROOT:-../../.claude-team-data}}/${{PROFILE}}/skills/shared:/opt/skills:ro\n'
+        f'      - ${{DATA_ROOT:-../../.claude-team-data}}/${{PROFILE}}/acp/${{ORG_NAME}}-{slot}:/var/run/acp\n'
+        f'      - ${{DATA_ROOT:-../../.claude-team-data}}/${{PROFILE}}/tokens/agent-${{ORG_NAME}}-{slot}.token:/run/connive/tokens/agent-${{ORG_NAME}}-{slot}.token:ro\n'
+        f'      - ${{DATA_ROOT:-../../.claude-team-data}}/${{PROFILE}}/tokens/agent-${{ORG_NAME}}-{slot}-mm.token:/run/connive/tokens/agent-${{ORG_NAME}}-{slot}-mm.token:ro\n'
+        f'{mounts_yaml}'
+    )
+
+
+def build(workers=None, benchmark='programbench', settings=None, environ=None, *, require_ci_socket=False, roster=None,
+          ingress_enabled=False):
     """The stack's Compose text. `environ` holds the generator's inputs (an env file's values, or the
-    process environment); `settings` are a runner's harness settings, which become the stack's defaults."""
+    process environment); `settings` are a runner's harness settings, which become the stack's defaults.
+    When `roster` is supplied (a list of per-agent dicts), emits heterogeneous per-slot worker services."""
     environ = dict(os.environ if environ is None else environ)
     profile = load_profile(benchmark)
     if settings is None:
@@ -720,13 +864,21 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None, *
     if harness not in HARNESSES:
         raise ValueError('AGENT_HARNESS must be ' + ', '.join(HARNESSES))
     workers_var = profile['workers_variable']
-    count = workers if workers is not None else int(environ.get(workers_var) or 0)
-    if count < 1:
-        raise ValueError(f'At least one worker is required (--workers or {workers_var})')
+    if roster is not None:
+        if not roster:
+            raise ValueError('roster must contain at least one agent')
+        agents = [str(item['name']) for item in roster]
+        if len(set(agents)) != len(agents):
+            raise ValueError('roster agent names must be unique')
+        count = len(agents)
+    else:
+        count = workers if workers is not None else int(environ.get(workers_var) or 0)
+        if count < 1:
+            raise ValueError(f'At least one worker is required (--workers or {workers_var})')
+        agents = [f'worker{w}' for w in range(1, count + 1)]
     mode = network_mode(environ)
     slice_name = profile['slice']
     # Bootstrap identities, board membership and service names use the same worker list.
-    agents = [f'worker{w}' for w in range(1, count + 1)]
     agents_csv = ','.join(f'${{ORG_NAME}}-{s}' for s in agents)
     board_id = (environ.get('BOARD_ID') or profile['board']).strip()
     channel = (environ.get('CHANNEL_NAME') or profile['channel']).strip()
@@ -760,9 +912,11 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None, *
     # A replacement account is named after its slot's first 25 characters (core/secret-service/identities.py),
     # by which the skills and the reports tell the slots apart: every slot's name must fit in them.
     organization = (environ.get('ORG_NAME') or '').strip()
-    if organization and len(f'{organization}-worker{count}') > 25:
-        raise ValueError(f'ORG_NAME {organization!r} is too long for {count} workers: '
-                         f'{organization}-worker{count} must be at most 25 characters')
+    if organization:
+        for slot in agents:
+            if len(f'{organization}-{slot}') > 25:
+                raise ValueError(f'ORG_NAME {organization!r} is too long for slot {slot!r}: '
+                                 f'{organization}-{slot} must be at most 25 characters')
     human = (environ.get('CONNIVE_HUMAN') or '').strip()
     if human:
         # Bootstrap gives the human owner an account of that name; a worker's would be taken over.
@@ -817,8 +971,12 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None, *
     if variable and (environ.get(variable) or '').strip():
         public_port = f'      - "${{{variable}}}:80"\n'
     members = ',\n'.join(f'          "${{ORG_NAME}}-{s}"' for s in agents)
+    distinct_harnesses = {str(item.get('harness') or harness) for item in roster} if roster is not None else {harness}
+    board_prefix = (mcp_tool_prefix(next(iter(distinct_harnesses)), 'board')
+                    if len(distinct_harnesses) == 1 and next(iter(distinct_harnesses)) in HARNESSES
+                    else '$${MCP_BOARD}')
     infra = (INFRA.replace('__AGENTS_CSV__', agents_csv)
-                  .replace('__MCP_BOARD__', mcp_tool_prefix(harness, 'board'))
+                  .replace('__MCP_BOARD__', board_prefix)
                   .replace('__BOARD_MEMBERS__', members)
                   .replace('__BOARD_ID__', board_id)
                   .replace('__PUBLIC_PORT__', public_port)
@@ -836,9 +994,24 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None, *
             profile['proxy']['environment'],
             UPSTREAM_AGENT_HARNESS=f'${{AGENT_HARNESS:-{harness}}}',
             UPSTREAM_MAX_MODEL_TOKENS=str(cap))
+    if roster is not None:
+        routes = _roster_upstream_routes(roster, organization)
+        if routes:
+            profile['proxy']['environment'] = dict(
+                profile['proxy']['environment'],
+                UPSTREAM_ROUTES_JSON=literal(json.dumps(routes, separators=(',', ':'))),
+            )
     services = infra + proxy_service(profile, slice_name, flag(environ, 'CONNIVE_MODEL_ROUTE'))
     if mode == 'allowlist':
-        services += EGRESS_FILTER.replace('__SLICE__', slice_name)
+        egress_block = EGRESS_FILTER.replace('__SLICE__', slice_name)
+        native_domains = _roster_native_domains(roster)
+        if native_domains:
+            merged = ','.join(native_domains)
+            egress_block = egress_block.replace(
+                'ALLOW_DOMAINS: "${CONNIVE_ALLOW_DOMAINS:-}"',
+                f'ALLOW_DOMAINS: "${{CONNIVE_ALLOW_DOMAINS:-}},{merged}"',
+            )
+        services += egress_block
     if runner:
         runner_template = ACT_RUNNER
         if require_ci_socket:
@@ -849,19 +1022,30 @@ def build(workers=None, benchmark='programbench', settings=None, environ=None, *
                                .replace('__SLICE__', slice_name))
     services = join_ci(services, runner)
 
-    mounts = [f'{profile["brief"]}:/opt/connive/prompts/benchmark_brief.md:ro',
-              *profile['agent_mounts'],
-              *(f'../{source}:/opt/connive/{target}:ro' for source, target in WORKER_FILES),
-              *(f'../agent/{harness}/{name}:/opt/connive/{harness}/{name}:ro' for name in HARNESS_FILES[harness]),
-              *items(environ.get('CONNIVE_EXTRA_MOUNTS'))]
+    base_mounts = [f'{profile["brief"]}:/opt/connive/prompts/benchmark_brief.md:ro',
+                   *profile['agent_mounts'],
+                   *(f'../{source}:/opt/connive/{target}:ro' for source, target in WORKER_FILES),
+                   *items(environ.get('CONNIVE_EXTRA_MOUNTS'))]
     entrypoint = ''
     if profile['agent_entrypoint']:
         entrypoint = '    entrypoint: [' + ', '.join(f'"{part}"' for part in profile['agent_entrypoint']) + ']\n'
-    agent_block = (AGENT_BLOCK.replace('__AGENT_ENTRYPOINT__', entrypoint)
-                              .replace('__AGENT_MOUNTS__', ''.join(f'      - {mount}\n' for mount in mounts)))
     out = [header, services]
-    out += [agent_block.replace('__SHORT__', short) for short in agents]
-    out += [ROUTER_BLOCK.replace('__SHORT__', short) for short in agents]
+    ingress_on = bool(ingress_enabled or flag(environ, 'CONNIVE_INGRESS_ENABLED'))
+    if roster is not None:
+        container_slots = [item for item in roster if (item.get('execution') or 'container') != 'host']
+        for item in container_slots:
+            out.append(_roster_agent_block(
+                str(item['name']), item, profile, environ, harness, mode, base_mounts, entrypoint,
+                ingress_enabled=ingress_on,
+            ))
+        out += [ROUTER_BLOCK.replace('__SHORT__', str(item['name'])) for item in container_slots]
+    else:
+        mounts = [*base_mounts,
+                  *(f'../agent/{harness}/{name}:/opt/connive/{harness}/{name}:ro' for name in HARNESS_FILES[harness])]
+        agent_block = (AGENT_BLOCK.replace('__AGENT_ENTRYPOINT__', entrypoint)
+                                  .replace('__AGENT_MOUNTS__', ''.join(f'      - {mount}\n' for mount in mounts)))
+        out += [agent_block.replace('__SHORT__', short) for short in agents]
+        out += [ROUTER_BLOCK.replace('__SHORT__', short) for short in agents]
     out.append(networks(profile, mode, runner))
     text = ''.join(out)
     if not slice_name:

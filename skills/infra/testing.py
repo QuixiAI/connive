@@ -216,6 +216,8 @@ class FakeHost(Host):
         self.interrupts: list[str] = []
         self.reopened_calls: list[list[str]] = []
         self.terminated: list[dict[str, Any]] = []
+        self.spawned_workers: list[dict[str, Any]] = []
+        self.max_workers: int = 32
         # The account each slot has: its first is the slot's own name (as the identity service gives it).
         self.accounts: dict[str, str] = {}
         self.closed_workers: list[str] = []
@@ -327,6 +329,22 @@ class FakeHost(Host):
             self.retired_workers.add(agent)
             self.terminated.append(dict(agent=agent, account=account, note=note, at=self.clock))
         return True
+
+    def spawn_worker(self, spec: dict[str, Any]) -> dict[str, Any]:
+        name = str(spec.get('name') or '').strip()
+        if not name:
+            raise SkillError('spawn_worker requires spec["name"]')
+        with self._lock:
+            active = [w for w in self.workers_list if w not in self.retired_workers]
+            if len(active) >= self.max_workers:
+                raise SkillError(f'max_workers ({self.max_workers}) reached')
+            if name in self.workers_list:
+                raise SkillError(f'worker {name!r} already exists')
+            self.workers_list.append(name)
+            self.accounts[name] = name
+            record = dict(spec, name=name, at=self.clock)
+            self.spawned_workers.append(record)
+            return record
 
     def head(self) -> str:
         return self.git_head

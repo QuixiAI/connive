@@ -5,6 +5,7 @@
 import gzip
 import json
 import os
+import secrets
 import threading
 import time
 
@@ -141,12 +142,13 @@ def parse_usage(path, content_type, body, content_encoding=''):
 
 
 class UsageLedger:
-    """Thread-safe per-agent totals, persisted as an append-only JSONL log."""
+    """Thread-safe per-agent totals with atomic worst-case token reservations."""
 
     def __init__(self, path=None):
         self.path = path or None
         self.lock = threading.Lock()
         self.totals = {}
+        self.reservations = {}
         if self.path and os.path.exists(self.path):
             with open(self.path, encoding='utf-8') as stream:
                 for line in stream:
@@ -170,31 +172,78 @@ class UsageLedger:
             agent['without_usage'] += 1
         agent['last_request_at'] = record.get('ts')
 
+    def _budget_tokens_unlocked(self):
+        return sum(v['input_tokens'] + v['output_tokens'] for name, v in self.totals.items()
+                   if name != FINAL_LABEL)
+
+    def _reserved_tokens_unlocked(self):
+        return sum(self.reservations.values())
+
+    def try_reserve(self, agent, worst_case_tokens, limit):
+        """Atomically reserve worst-case tokens before dispatching upstream.
+
+        Returns a reservation_id if admitted, or None when total spent + reserved + request
+        would exceed `limit` (when limit > 0 and agent != FINAL_LABEL).
+        """
+        amount = max(0, int(worst_case_tokens or 0))
+        with self.lock:
+            if limit > 0 and agent != FINAL_LABEL:
+                committed = self._budget_tokens_unlocked() + self._reserved_tokens_unlocked()
+                if committed >= limit or (amount > 0 and committed + amount > limit):
+                    return None
+            rid = secrets.token_hex(8)
+            self.reservations[rid] = 0 if agent == FINAL_LABEL else amount
+            return rid
+
+    def release(self, reservation_id):
+        if not reservation_id:
+            return
+        with self.lock:
+            self.reservations.pop(reservation_id, None)
+
+    def _persist_entry_unlocked(self, entry):
+        if self.path:
+            # Accounting must never break forwarding; totals stay in memory.
+            try:
+                os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
+                with open(self.path, 'a', encoding='utf-8') as stream:
+                    stream.write(json.dumps(entry, separators=(',', ':')) + '\n')
+            except OSError as error:
+                print(f'[usage] could not append to {self.path}: {error}', flush=True)
+
     def record(self, agent, path, status, model, usage):
         entry = {'ts': round(time.time(), 3), 'agent': agent, 'path': path.split('?', 1)[0],
                  'status': status, 'model': model, 'usage': usage}
         with self.lock:
             self._add(entry)
-            if self.path:
-                # Accounting must never break forwarding; totals stay in memory.
-                try:
-                    os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
-                    with open(self.path, 'a', encoding='utf-8') as stream:
-                        stream.write(json.dumps(entry, separators=(',', ':')) + '\n')
-                except OSError as error:
-                    print(f'[usage] could not append to {self.path}: {error}', flush=True)
+            self._persist_entry_unlocked(entry)
+        return entry
+
+    def settle(self, reservation_id, agent, path, status, model, usage):
+        """Atomically release a reservation and record actual usage under one lock."""
+        entry = {'ts': round(time.time(), 3), 'agent': agent, 'path': path.split('?', 1)[0],
+                 'status': status, 'model': model, 'usage': usage}
+        with self.lock:
+            if reservation_id:
+                self.reservations.pop(reservation_id, None)
+            self._add(entry)
+            self._persist_entry_unlocked(entry)
         return entry
 
     def budget_tokens(self):
         # The token budget counts the team's input (cached included) and output tokens, not the final
         # evaluation's.
         with self.lock:
-            return sum(v['input_tokens'] + v['output_tokens'] for name, v in self.totals.items()
-                       if name != FINAL_LABEL)
+            return self._budget_tokens_unlocked()
+
+    def reserved_tokens(self):
+        with self.lock:
+            return self._reserved_tokens_unlocked()
 
     def snapshot(self):
         with self.lock:
             agents = {name: dict(values) for name, values in self.totals.items()}
+            reserved = self._reserved_tokens_unlocked()
         team = {field: sum(values[field] for values in agents.values())
                 for field in ('requests', 'errors', 'without_usage', *USAGE_FIELDS)}
-        return {'agents': agents, 'team': team}
+        return {'agents': agents, 'team': team, 'reserved_tokens': reserved}

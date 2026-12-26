@@ -81,14 +81,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._check_auth():
             return
-        match = re.fullmatch(r'/identities/([A-Za-z0-9._-]{1,64})/(rotate|reopen|terminate)', self.path)
+        match = re.fullmatch(r'/identities/([A-Za-z0-9._-]{1,64})/(rotate|reopen|terminate|provision)', self.path)
         if IDENTITIES is None or match is None:
             self._send(404, b'not found\n')
             return
         worker, action = match[1], match[2]
         # The request is checked first: only its faults are the caller's (400); what fails after is ours.
         try:
-            if worker not in IDENTITIES.workers:
+            if action != 'provision' and worker not in IDENTITIES.workers:
                 raise KeyError(worker)
             # A note on a termination is cut to its first 500 characters (identities.py), however it is encoded.
             body = self._body(65536 if action == 'terminate' else 1024)
@@ -108,6 +108,8 @@ class Handler(BaseHTTPRequestHandler):
                 answer = IDENTITIES.rotate(worker, turn_id)
             elif action == 'reopen':
                 answer = dict(worker=worker, reopened=IDENTITIES.reopen(worker))
+            elif action == 'provision':
+                answer = IDENTITIES.provision(worker, template_worker=body.get('template_worker'))
             else:
                 answer = dict(worker=worker, terminating=IDENTITIES.terminate(
                     worker, username, str(body.get('reason') or ''), cancel=bool(body.get('cancel'))))

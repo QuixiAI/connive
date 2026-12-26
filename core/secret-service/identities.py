@@ -232,6 +232,59 @@ class Identities:
                 reason=str(reason)[:500], at_ms=int(time.time() * 1000))))
             return True
 
+    def provision(self, worker, *, template_worker=None):
+        """Dynamically provision Gitea and Mattermost accounts for a newly spawned worker slot."""
+        with threading.Lock():
+            if worker in self.workers:
+                return self.current(worker)
+            self.workers.add(worker)
+            self.locks.setdefault(worker, threading.Lock())
+        with self.locks[worker]:
+            directory = self.root / worker
+            if (directory / 'current.json').is_file():
+                return self.current(worker)
+            git, mm = self._clients()
+            source_name = template_worker if template_worker in self.workers else next(
+                (w for w in sorted(self.workers) if w != worker and (self.root / w / 'current.json').is_file()),
+                None,
+            )
+            memberships = (
+                self._memberships(self.current(source_name), git, mm)
+                if source_name
+                else dict(git_teams=[], mm_teams=[], channels=[])
+            )
+            password = secrets.token_hex(24)
+            user = git('GET', '/users/' + worker, missing=True)
+            if user is None:
+                user = git('POST', '/admin/users', dict(username=worker, password=password,
+                    email=worker + '@connive.local', must_change_password=False))
+            for team in memberships['git_teams']:
+                git('PUT', f'/teams/{team}/members/{worker}')
+            user_auth = basic(worker, password)
+            token, _ = request('POST', self.git_host + f'/api/v1/users/{worker}/tokens',
+                               dict(name='connive-agent', scopes=SCOPES), user_auth)
+            mm_user = mm('GET', '/users/username/' + worker, missing=True)
+            if mm_user is None:
+                mm_user = mm('POST', '/users', dict(username=worker, password=password, email=worker + '@connive.local'))
+            for team in memberships['mm_teams']:
+                mm('POST', f'/teams/{team}/members', dict(team_id=team, user_id=mm_user['id']))
+            for channel in memberships['channels']:
+                mm('POST', f'/channels/{channel}/members', dict(user_id=mm_user['id']))
+            _, headers = request('POST', self.mm_host + '/api/v4/users/login', dict(login_id=worker, password=password))
+            identity = dict(
+                worker=worker,
+                username=worker,
+                gitea_id=user['id'],
+                mattermost_id=mm_user['id'],
+                password=password,
+                gitea_token=token['sha1'],
+                mattermost_token=headers['Token'],
+                admitted_at_ms=int(time.time() * 1000),
+                completed_resets=[],
+            )
+            save(directory / 'current.json', identity)
+            return identity
+
     def _close(self, old, turn_id, git, mm, **fields):
         """Retire the slot's account at the end of generation `turn_id`, with no replacement: the slot's record
         says so with `fields` (why it is not replaced, and what reopening it needs)."""

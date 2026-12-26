@@ -77,12 +77,19 @@ configure_copilot() {
         --effort|--reasoning-effort) ;;
         *) echo '[entrypoint] FATAL: COPILOT_EFFORT_FLAG must be --effort or --reasoning-effort' >&2; exit 1 ;;
     esac
-    COPILOT_ARGS=(
-        --excluded-tools=task --excluded-tools=list_agents --excluded-tools=read_agent
-        --excluded-tools=session_store_sql --acp --stdio --no-auto-login
-        --no-auto-update --disable-builtin-mcps --no-ask-user
-        "$effort_flag" "$REASONING_EFFORT"
-    )
+    if [ "${HARNESS_MODE:-benchmark}" = composable ]; then
+        COPILOT_ARGS=(
+            --acp --stdio --no-auto-login --no-auto-update
+            "$effort_flag" "$REASONING_EFFORT"
+        )
+    else
+        COPILOT_ARGS=(
+            --excluded-tools=task --excluded-tools=list_agents --excluded-tools=read_agent
+            --excluded-tools=session_store_sql --acp --stdio --no-auto-login
+            --no-auto-update --disable-builtin-mcps --no-ask-user
+            "$effort_flag" "$REASONING_EFFORT"
+        )
+    fi
     [ "${COPILOT_NO_REMOTE_FLAG_ENABLED:-true}" != true ] || COPILOT_ARGS+=(--no-remote)
     [ "${AGENT_DISABLE_WEB_SEARCH:-false}" != true ] || COPILOT_ARGS+=(--deny-tool=web_fetch --deny-tool=web_search)
     [ "${AGENT_EXPLICIT_MODEL:-false}" != true ] || COPILOT_ARGS+=(--model "$COPILOT_MODEL")

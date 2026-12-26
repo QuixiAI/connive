@@ -16,9 +16,10 @@ from harness_config import load_config
 
 class CodexProcess:
     def __init__(self, on_event, on_exit):
-        self.process = subprocess.Popen([os.environ.get('CODEX_BIN', '/usr/local/bin/codex-wrapped'),
-            'app-server', '--listen', 'stdio://', '--strict-config'],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr)
+        cmd = [os.environ.get('CODEX_BIN', '/usr/local/bin/codex-wrapped'), 'app-server', '--listen', 'stdio://']
+        if os.environ.get('HARNESS_MODE', 'benchmark').strip().lower() != 'composable':
+            cmd.append('--strict-config')
+        self.process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr)
         self.writer = threading.Lock()
         self.condition = threading.Condition()
         self.pending = {}

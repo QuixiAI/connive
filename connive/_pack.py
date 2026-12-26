@@ -29,9 +29,21 @@ from tasks.deepswe.scripts.util import write_binary_patch
 PACK = ROOT / "tasks/software_project_example/skill_pack.py"
 
 
+def _prefix_for_harness(harness: str) -> dict[str, str]:
+    if harness in VERIFIED_VERSIONS:
+        return mcp_tool_prefixes(harness)
+    return {
+        "MCP_BOARD": "mcp__connive-swarm__",
+        "MCP_GITEA": "mcp__connive-swarm__",
+        "MCP_MATTERMOST": "mcp__connive-swarm__",
+    }
+
+
 def prepare(project: dict, base_sha: str, run_id: str, simulation: bool = False) -> dict:
     team, limits, checks = project["team"], project["limits"], project["verification"]
-    harness = team["harness"]
+    swarm = project.get("swarm") or {}
+    roster = team.get("agents") or []
+    harness = team["harness"] if team["harness"] in VERIFIED_VERSIONS else "codex"
     # Never hit a registry to resolve "latest". The bundled defaults are planning
     # inputs, not evidence that the provider or an image is available.
     settings = load_config(
@@ -63,19 +75,23 @@ def prepare(project: dict, base_sha: str, run_id: str, simulation: bool = False)
         acceptance_final=main,
         ci_gate_enabled=True,
     )
+    if swarm.get("human"):
+        params["human"] = swarm["human"]
     if simulation:
         params["review_paths"] = ["**"]
     cfg = load_config_file(PACK, params=params, validate=False)
+    setup_duration = limits["duration"] if limits["duration"] != "unbounded" else "24h"
     cfg.setup(
         **shared,
         workers=team["workers"],
-        hours=limits["duration"],
+        hours=setup_duration,
         harness=harness,
         harness_version=settings.version,
         model=settings.model,
         reasoning_effort=settings.reasoning_effort,
         ci_gate=True,
         import_history=True,
+        human=swarm.get("human") or None,
     )
     cfg.prompt(
         "deadline_15m", "Only work on main will be exported locally. Merge ready changes before the deadline."
@@ -90,12 +106,17 @@ def prepare(project: dict, base_sha: str, run_id: str, simulation: bool = False)
     cfg.add_prompt_dir(env["CONNIVE_TASK_PROMPTS"])
     cfg.validate()
     render_workers(cfg, project, base_sha, env)
-    # The generic setup key is WORKERS. The software project's profile reads
-    # CONNIVE_WORKERS. Keep both consumers tied to the same resolved setup.
     env.update(settings.environment())
     env.update(CONNIVE_WORKERS=env["WORKERS"], ORG_NAME="connive", CONNIVE_DELIVERY="off")
+    if swarm.get("shared_volumes"):
+        env["CONNIVE_EXTRA_MOUNTS"] = ";".join(swarm["shared_volumes"])
     stack = compose.build(
-        benchmark="software_project_example", settings=settings, environ=env, require_ci_socket=True
+        benchmark="software_project_example",
+        settings=settings,
+        environ=env,
+        require_ci_socket=True,
+        roster=roster if roster else None,
+        ingress_enabled=bool(swarm.get("ingress_enabled")),
     )
     Path("compose.yaml").write_text(stack, encoding="utf-8")
     env["CONNIVE_TASK_PROMPTS"] = "prompts"
@@ -115,8 +136,11 @@ def prepare(project: dict, base_sha: str, run_id: str, simulation: bool = False)
 def render_workers(cfg: SkillConfig, project: dict, base_sha: str, env: dict) -> None:
     team, limits, checks = project["team"], project["limits"], project["verification"]
     brief = Path("prompts/benchmark_brief.txt").read_text(encoding="utf-8")
+    duration_text = (
+        "unbounded duration" if limits["duration"] == "unbounded" else f"{limits['duration_seconds']} seconds"
+    )
     brief += (
-        f"\nPlanned limits: {limits['duration_seconds']} seconds, {limits['max_model_tokens']} "
+        f"\nPlanned limits: {duration_text}, {limits['max_model_tokens']} "
         f"model tokens and USD {limits['budget_usd']}. Coordination: {team['coordination']}.\n"
     )
     if checks["benchmark"]:
@@ -129,18 +153,44 @@ def render_workers(cfg: SkillConfig, project: dict, base_sha: str, env: dict) ->
     )
     kickoff = cfg.render_prompt("kickoff", {"TASK_BRIEF": task})
     Path("prompts/kickoff.txt").write_text(kickoff, encoding="utf-8")
-    variables = dict(
+    base_vars = dict(
         ids,
         GITEA_ORG="connive",
         TEAM_WORKERS=team["workers"],
         SKILL_BRIEFS=cfg.render_briefs(),
         TASK_CHANNEL_NAME=env["CHANNEL_NAME"],
         BENCHMARK_BRIEF=brief,
-        **mcp_tool_prefixes(team["harness"]),
     )
-    for number in range(1, team["workers"] + 1):
-        role = cfg.render_prompt("agents", dict(variables, AGENT_NAME=f"connive-worker{number}"))
-        Path(f"prompts/worker{number}.md").write_text(role, encoding="utf-8")
+    roster = team.get("agents") or []
+    if roster:
+        roles_dir = Path("shared/prompts/roles")
+        roles_dir.mkdir(parents=True, exist_ok=True)
+        for entry in roster:
+            slot = entry["name"]
+            slot_harness = entry["harness"]
+            role_text = cfg.render_prompt(
+                "agents",
+                dict(base_vars, AGENT_NAME=f"connive-{slot}", **_prefix_for_harness(slot_harness)),
+            )
+            if entry.get("role") == "lead":
+                role_text = (
+                    "## Role: Swarm Lead\n\n"
+                    "You are the lead coordinator for this swarm. Plan the work, break the goal into "
+                    "clear Gitea issues, coordinate peers on Mattermost and the shared board, synthesize "
+                    "progress for the human operator, and keep `main` green.\n\n"
+                    + role_text
+                )
+            elif entry.get("role_prompt"):
+                custom_path = Path(entry["role_prompt"])
+                if custom_path.is_file():
+                    role_text = custom_path.read_text(encoding="utf-8").strip() + "\n\n" + role_text
+            Path(f"prompts/{slot}.md").write_text(role_text, encoding="utf-8")
+            (roles_dir / f"{slot}.md").write_text(role_text, encoding="utf-8")
+    else:
+        variables = dict(base_vars, **_prefix_for_harness(team["harness"]))
+        for number in range(1, team["workers"] + 1):
+            role = cfg.render_prompt("agents", dict(variables, AGENT_NAME=f"connive-worker{number}"))
+            Path(f"prompts/worker{number}.md").write_text(role, encoding="utf-8")
 
 
 def export() -> dict:

@@ -36,6 +36,16 @@ if _MEMBERS_ENV:
     except Exception as e:
         raise SystemExit(f"invalid BOARD_MEMBERS_JSON: {e}")
 
+# Optional per-worker bearer tokens to prevent worker-to-worker board impersonation.
+_TOKENS_ENV = os.environ.get("BOARD_TOKENS_JSON", "").strip()
+BOARD_TOKENS: Dict[str, str] = {}
+if _TOKENS_ENV:
+    try:
+        BOARD_TOKENS = {str(k): str(v) for k, v in json.loads(_TOKENS_ENV).items() if v}
+    except Exception as e:
+        raise SystemExit(f"invalid BOARD_TOKENS_JSON: {e}")
+REQUIRE_WORKER_AUTH = os.environ.get("BOARD_REQUIRE_WORKER_AUTH", "").strip().lower() in ("1", "true", "yes")
+
 # Agents the harness may send notices to (POST /system/events): what its skills present to a worker.
 SYSTEM_AGENTS = set(filter(None, os.environ.get('SYSTEM_AGENTS', '').split(',')))
 # A notice names its own kind, shown to the agent; these are the board's and the chat's own.
@@ -169,6 +179,12 @@ class SystemEventIn(BaseModel):
     raw: Dict[str, Any] = Field(default_factory=dict)
 
 
+class SystemMemberIn(BaseModel):
+    agent: str = Field(..., min_length=1, max_length=128)
+    boards: List[str] = Field(default_factory=list)
+    token: Optional[str] = None
+
+
 class NoteOut(BaseModel):
     status: str
     reason: Optional[str] = None
@@ -200,21 +216,35 @@ def _operator_auth(request: Request, x_internal_auth: str) -> None:
         _system_auth(x_internal_auth)
 
 
+def _verify_worker_token(agent: str, request: Request, x_internal_auth: str = '') -> None:
+    """When per-worker bearer tokens are configured, require the caller's token to match `agent`."""
+    if not BOARD_TOKENS and not REQUIRE_WORKER_AUTH:
+        return
+    if x_internal_auth:
+        auth = os.environ.get('SECRET_SERVICE_INTERNAL_AUTH')
+        if auth and _same_secret(x_internal_auth, auth):
+            return
+    expected = BOARD_TOKENS.get(agent)
+    header = request.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    if not expected or scheme.lower() != "bearer" or not token or not _same_secret(token.strip(), expected):
+        raise HTTPException(status_code=401, detail=f"worker authentication failed for {agent!r}")
+
+
 def _authorize(agent: str, board_id: str, request: Request, x_internal_auth: str = '') -> None:
-    # A member's identity is the caller's word within the private service network; the operator's is not.
     if agent == BOARD_OPERATOR:
         _operator_auth(request, x_internal_auth)
         return
-    if not BOARD_MEMBERS:
-        return
-    members = BOARD_MEMBERS.get(board_id)
-    if members is None:
-        raise HTTPException(status_code=404, detail=f"unknown board {board_id}")
-    if agent not in members:
-        raise HTTPException(
-            status_code=403,
-            detail=f"agent {agent!r} is not a member of board {board_id!r}",
-        )
+    if BOARD_MEMBERS:
+        members = BOARD_MEMBERS.get(board_id)
+        if members is None:
+            raise HTTPException(status_code=404, detail=f"unknown board {board_id}")
+        if agent not in members:
+            raise HTTPException(
+                status_code=403,
+                detail=f"agent {agent!r} is not a member of board {board_id!r}",
+            )
+    _verify_worker_token(agent, request, x_internal_auth)
 
 
 async def _persist_gist(board_id: str, entry: Dict[str, Any],
@@ -508,6 +538,19 @@ async def _shutdown() -> None:
         await STATE.pool.wait_closed()
 
 
+@app.post("/system/members")
+async def post_system_member(member: SystemMemberIn, x_internal_auth: str = Header('')) -> Dict[str, Any]:
+    """Dynamically register a newly spawned worker on boards, system queue, and optional bearer auth."""
+    _system_auth(x_internal_auth)
+    SYSTEM_AGENTS.add(member.agent)
+    target_boards = member.boards or list(BOARD_MEMBERS.keys())
+    for bid in target_boards:
+        BOARD_MEMBERS.setdefault(bid, set()).add(member.agent)
+    if member.token:
+        BOARD_TOKENS[member.agent] = member.token
+    return {"agent": member.agent, "boards": target_boards, "authenticated": bool(member.token)}
+
+
 @app.post("/system/events")
 async def post_system_event(event: SystemEventIn, x_internal_auth: str = Header('')) -> Dict[str, Any]:
     # A system notice joins each recipient's durable event queue: its router delivers it between turns, and the
@@ -579,10 +622,13 @@ async def get_system_entries(board_id: str, after: int = 0, limit: int = 200,
 
 
 @app.get("/pending/{agent}")
-async def get_pending(agent: str, limit: int = 50) -> Dict[str, Any]:
+async def get_pending(agent: str, request: Request, limit: int = 50,
+                      prefix: Optional[str] = Query(None, description="Caller harness MCP tool prefix"),
+                      x_internal_auth: str = Header('')) -> Dict[str, Any]:
     # Only new DM posts, the harness's notices and peer gists use this path; edits/reactions stay queued,
     # and so does a notice that is to be the agent's next prompt (raw.prompt).
     _require_queue(agent)
+    _verify_worker_token(agent, request, x_internal_auth)
     lease_token = await _claim_pending_lease(agent)
     if lease_token is None:
         return {"agent": agent, "notices": []}
@@ -650,12 +696,12 @@ async def get_pending(agent: str, limit: int = 50) -> Dict[str, Any]:
                 line = _run_phase_text(bid, e) if _is_run_phase(e) else b.format_entry_line(e, now_ts)
             except Exception:
                 break
-            prefix = "p" if _is_run_phase(e) else "g"
-            notices.append({"id": f"{prefix}{_gist_id(e)}", "text": line})
+            id_prefix = "p" if _is_run_phase(e) else "g"
+            notices.append({"id": f"{id_prefix}{_gist_id(e)}", "text": line})
             rendered.append(e)
 
         try:
-            idx = unfold_mod.render_index(rendered)
+            idx = unfold_mod.render_index(rendered, prefix=prefix)
         except Exception:
             idx = ""
         if idx:
@@ -668,7 +714,8 @@ async def get_pending(agent: str, limit: int = 50) -> Dict[str, Any]:
 
 
 @app.post("/shown/{agent}")
-async def post_shown(agent: str, body: Dict[str, Any]) -> Dict[str, Any]:
+async def post_shown(agent: str, body: Dict[str, Any], request: Request,
+                     x_internal_auth: str = Header('')) -> Dict[str, Any]:
     """Record which notices the shim rendered into a tool result.
 
     Fire-and-forget from the shim's side: a lost ack costs one duplicate
@@ -676,6 +723,7 @@ async def post_shown(agent: str, body: Dict[str, Any]) -> Dict[str, Any]:
     INSERT IGNORE so a retried report is idempotent.
     """
     _require_queue(agent)
+    _verify_worker_token(agent, request, x_internal_auth)
     raw = (body or {}).get("ids", [])
     lease_token = (body or {}).get("lease_token")
     if not isinstance(lease_token, str) or re.fullmatch(r"[0-9a-f]{32}", lease_token) is None:
@@ -823,13 +871,14 @@ async def get_read(
     board_id: str,
     request: Request,
     viewer: str = Query(..., description="Agent identity of the reader"),
+    prefix: Optional[str] = Query(None, description="Caller harness MCP tool prefix"),
     x_internal_auth: str = Header(''),
 ) -> Dict[str, Any]:
     _authorize(viewer, board_id, request, x_internal_auth)
     board = STATE.board(board_id)
     entries = [e for e in await board.read() if not _is_run_phase(e)]
     rendered = board.format_for_prompt(entries)
-    index = unfold_mod.render_index(entries)
+    index = unfold_mod.render_index(entries, prefix=prefix)
     if index:
         rendered += "\n\n" + index
     return {"board_id": board_id, "rendered": _with_run_phase(board_id, rendered, STATE.run_phases.get(board_id))}
@@ -873,6 +922,7 @@ async def get_grep(
     ),
     limit: int = Query(_GREP_DEFAULT_LIMIT, ge=1, le=_GREP_MAX_LIMIT),
     types: str = Query("", description="Optional type filter, '|' separated (e.g. FAIL|FACT)"),
+    prefix: Optional[str] = Query(None, description="Caller harness MCP tool prefix"),
     x_internal_auth: str = Header(''),
 ) -> Dict[str, Any]:
     _authorize(viewer, board_id, request, x_internal_auth)
@@ -962,7 +1012,7 @@ async def get_grep(
     ]
     try:
         rendered = b.format_for_prompt(render_entries, history=True)
-        idx = unfold_mod.render_index(render_entries)
+        idx = unfold_mod.render_index(render_entries, prefix=prefix)
         if idx:
             rendered = rendered + "\n\n" + idx
     except Exception:
@@ -985,6 +1035,7 @@ async def get_snapshot(
     viewer: str = Query(..., description="Agent identity of the reader"),
     boards: str = Query(..., description="Comma-separated board ids"),
     fresh: bool = Query(False, description="Include previously delivered notes for a fresh session"),
+    prefix: Optional[str] = Query(None, description="Caller harness MCP tool prefix"),
     x_internal_auth: str = Header(''),
 ) -> Dict[str, Any]:
     board_ids = [b.strip() for b in (boards or "").split(",") if b.strip()]
@@ -1005,7 +1056,7 @@ async def get_snapshot(
             snap = [e for e in snap if _gist_id(e) > _cur]
         entries = b._select_entries(snap)
         rendered = b.format_for_prompt(entries)
-        idx = unfold_mod.render_index(entries)
+        idx = unfold_mod.render_index(entries, prefix=prefix)
         if idx:
             rendered = rendered + "\n\n" + idx
         out[bid] = {"rendered": _with_run_phase(bid, rendered, phase)}

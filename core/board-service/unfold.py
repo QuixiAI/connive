@@ -52,13 +52,14 @@ def unfold(labels: List[str], details: Dict[int, str]) -> Dict[str, Any]:
     }
 
 
-def render_index(entries: List[Dict[str, Any]]) -> str:
+def render_index(entries: List[Dict[str, Any]], *, prefix: Optional[str] = None) -> str:
     labelled = [e for e in entries if e.get("_label") and e.get("_has_detail")]
     if not labelled:
         return ""
+    tool_prefix = MCP_BOARD if prefix is None else prefix
     lines = [
         "[Unfoldable — these gists have full detail stored outside the board. "
-        f"Call {MCP_BOARD}board_unfold with up to {MAX_UNFOLD_LABELS} labels to expand them for one step.]"
+        f"Call {tool_prefix}board_unfold with up to {MAX_UNFOLD_LABELS} labels to expand them for one step.]"
     ]
     for entry in labelled:
         excerpt = " ".join(str(entry.get("content", "")).split())

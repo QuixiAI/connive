@@ -80,11 +80,23 @@ if [ "$worker_mode" = team ]; then
 EOF
     chmod 600 "$cred" "$git_cfg"
 
-    # The worker's role is the worker skill's (skills/library/worker.py): the run's skills write it, with
-    # the task's own parts in it, where the skills share their files before the workers start. The
-    # stack mounts the benchmark brief here (core/tools/gen_compose_prod.py); a skills config may
-    # export an override of it.
-    role_prompt="${ROLE_PROMPT_FILE:-/opt/skills/prompts/agents.md}"
+    # The worker's role is the worker skill's (skills/library/worker.py), or a per-slot / per-role
+    # override exported under /opt/skills/prompts/roles/.
+    role_prompt="${ROLE_PROMPT_FILE:-}"
+    if [ -z "$role_prompt" ]; then
+        short_slot="${AGENT_NAME#${GITEA_ORG}-}"
+        for candidate in \
+            "/opt/skills/prompts/roles/${AGENT_NAME}.md" \
+            "/opt/skills/prompts/roles/${short_slot}.md" \
+            "/opt/skills/prompts/roles/${AGENT_ROLE:-}.md" \
+            "/opt/skills/prompts/agents.md"; do
+            if [ -n "$candidate" ] && [ -r "$candidate" ]; then
+                role_prompt="$candidate"
+                break
+            fi
+        done
+    fi
+    role_prompt="${role_prompt:-/opt/skills/prompts/agents.md}"
     brief_file="${BENCHMARK_BRIEF_FILE:-$TMPL_DIR/prompts/benchmark_brief.md}"
     [ ! -f /opt/skills/prompts/benchmark_brief.txt ] || brief_file=/opt/skills/prompts/benchmark_brief.txt
     for prompt_file in "$role_prompt" "$brief_file"; do

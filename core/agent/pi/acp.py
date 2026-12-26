@@ -22,12 +22,14 @@ from harness_config import load_config
 class PiProcess:
     def __init__(self, cwd, session_file, on_event, on_exit):
         config = load_config()
+        composable = os.environ.get('HARNESS_MODE', 'benchmark').strip().lower() == 'composable'
         command = [os.environ.get('PI_BIN', '/usr/local/bin/pi-wrapped'), '--mode', 'rpc',
-                   '--offline', '--no-approve', '--no-extensions', '--extension', 'builtin:mcp',
-                   '--no-prompt-templates', '--no-themes',
+                   '--offline', '--no-approve', '--no-themes',
                    '--provider', 'connive', '--model', config.model,
                    '--thinking', 'off' if config.reasoning_effort == 'none' else config.reasoning_effort,
                    '--session-dir', str(agent_dir() / 'sessions')]
+        if not composable:
+            command.extend(['--no-extensions', '--extension', 'builtin:mcp', '--no-prompt-templates'])
         # Explicitly admit workspace skill instructions while unattended project
         # trust continues to protect the generated MCP/runtime configuration.
         workspace = Path(cwd).resolve()
@@ -139,8 +141,9 @@ class Adapter(acp_adapter.Adapter):
                       if kind == 'tool_execution_end' else 'in_progress',
                       'rawOutput': event.get('result', event.get('partialResult'))}
         self.send({'method': 'session/update', 'params': {'sessionId': self.session_id, 'update': update}})
-        # agent_end can be followed by native retry or compaction. Only settled ends ACP's prompt.
-        if kind == 'agent_settled':
+        # agent_end can be followed by native retry or compaction in Pi; OMP emits agent_end in composable mode.
+        end_events = ('agent_settled', 'agent_end') if os.environ.get('HARNESS_MODE', 'benchmark').strip().lower() == 'composable' else ('agent_settled',)
+        if kind in end_events:
             if event.get('aborted'):
                 self.cancelled.set()
             self.finished.set()

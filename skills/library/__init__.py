@@ -20,14 +20,16 @@ the task's part. A parameter the pack declared before registering a skill keeps 
     adaptive_n_agent  a worker whose CLAIM largely repeats another's is terminated, and nobody replaces it
 """
 
-from . import (adaptive_n_agent, backlog_sync, ci_gate, deadline, idle_watchdog, issue_guard, peer_review,
-               progress_digest, publish_nudge, silence_watchdog, tester, token_budget, worker)
+from . import (adaptive_n_agent, backlog_sync, ci_gate, deadline, idle_watchdog, issue_guard, lead, monitor,
+               peer_review, progress_digest, publish_nudge, silence_watchdog, tester, token_budget, worker)
 from .adaptive_n_agent import register_adaptive_n_agent
 from .backlog_sync import register_backlog_sync
 from .ci_gate import register_ci_gate
 from .deadline import register_deadline
 from .idle_watchdog import register_idle_watchdog
 from .issue_guard import register_issue_guard
+from .lead import register_lead
+from .monitor import register_monitor
 from .peer_review import register_peer_review
 from .progress_digest import register_progress_digest
 from .publish_nudge import register_publish_nudge
@@ -38,8 +40,8 @@ from .worker import register_worker
 
 # Every skill by its name: its module, with `register_<name>` and its texts (`PROMPTS`).
 SKILLS = {module.__name__.rsplit('.', 1)[1]: module for module in (
-    adaptive_n_agent, backlog_sync, ci_gate, deadline, idle_watchdog, issue_guard, peer_review, progress_digest,
-    publish_nudge, silence_watchdog, tester, token_budget, worker)}
+    adaptive_n_agent, backlog_sync, ci_gate, deadline, idle_watchdog, issue_guard, lead, monitor, peer_review,
+    progress_digest, publish_nudge, silence_watchdog, tester, token_budget, worker)}
 
 __all__ = [
     'SKILLS',
@@ -49,6 +51,8 @@ __all__ = [
     'register_deadline',
     'register_idle_watchdog',
     'register_issue_guard',
+    'register_lead',
+    'register_monitor',
     'register_peer_review',
     'register_progress_digest',
     'register_publish_nudge',

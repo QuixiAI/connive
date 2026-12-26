@@ -271,9 +271,16 @@ class TurnState:
             seal(turn, temp, status='archived', reason=reason)
         # The router bind-mounts this directory rather than the whole HOME.
         # Clear its records while retaining the mount's directory inode.
+        # In composable harness mode, preserve the agent harness's own config/skills directories.
         messages = self.home / 'group-messages'
-        preserve = (messages,) if not messages.is_symlink() and messages.is_dir() else ()
-        self._clear_directory(self.home, preserve=preserve)
+        preserve = [messages] if not messages.is_symlink() and messages.is_dir() else []
+        keep_intact = set()
+        if os.environ.get('HARNESS_MODE', 'benchmark').strip().lower() == 'composable':
+            for dirname in ('.claude', '.codex', '.omp', '.pi', '.opencode', '.agy', '.config'):
+                candidate = self.home / dirname
+                if not candidate.is_symlink() and candidate.is_dir():
+                    keep_intact.add(candidate)
+        self._clear_directory(self.home, preserve=tuple(preserve), skip=keep_intact)
         if self.state_root != self.home:
             for child in self.state_root.iterdir():
                 if child != self.home:
@@ -328,8 +335,10 @@ class TurnState:
         return [Path(os.fsdecode(name)) for name in found.split(b'\0') if name]
 
     @staticmethod
-    def _clear_directory(path, preserve=()):
+    def _clear_directory(path, preserve=(), skip=()):
         for child in path.iterdir():
+            if child in skip:
+                continue
             if child in preserve:
                 TurnState._clear_directory(child)
             else:

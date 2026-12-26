@@ -79,22 +79,57 @@ def _require(condition: bool, detail: str) -> None:
 def _check_stack(project: Project, env: dict, stack: dict) -> None:
     services = stack["services"]
     count = project.team.workers
-    _require(sum(s.startswith("agent-worker") for s in services) == count, "worker count")
-    _require(sum(s.startswith("mini-router-worker") for s in services) == count, "router count")
-    for slot in range(1, count + 1):
-        worker = services[f"agent-worker{slot}"]
-        values = worker["environment"]
-        _require(values["TEAM_WORKERS"] == str(count), "team size")
-        _require(values["AGENT_HARNESS"] == "${AGENT_HARNESS:-" + project.team.harness + "}", "harness")
-        for key in ("LLM_MODEL", "HARNESS_VERSION", "REASONING_EFFORT"):
-            _require(values[key] == "${" + key + "-" + env[key] + "}", key)
+    if project.team.agents:
+        container_agents = [a for a in project.team.agents if (a.execution or "container") != "host"]
         _require(
-            not any(key in worker for key in ("networks", "network_mode", "privileged"))
-            and not any("docker.sock" in item for item in worker["volumes"]),
-            "worker isolation",
+            sum(s.startswith("agent-") for s in services) == len(container_agents),
+            "worker count",
         )
-        _require("CONNIVE_MODEL_BASE" not in values, "project model access")
-        _require(("HTTPS_PROXY" in values) == (project.network == "allowlist"), "worker network")
+        _require(
+            sum(s.startswith("mini-router-") for s in services) == len(container_agents),
+            "router count",
+        )
+        for spec in container_agents:
+            worker = services[f"agent-{spec.name}"]
+            values = worker["environment"]
+            _require(values["TEAM_WORKERS"] == str(count), "team size")
+            _require(values["AGENT_HARNESS"] == spec.harness, "harness")
+            _require(
+                not any(key in worker for key in ("networks", "network_mode", "privileged"))
+                and not any("docker.sock" in item for item in worker["volumes"]),
+                "worker isolation",
+            )
+            if "ports" in worker:
+                _require(
+                    project.swarm.ingress_enabled
+                    and all(str(p).startswith("127.0.0.1:") for p in worker["ports"]),
+                    "loopback preview ingress",
+                )
+            _require("CONNIVE_MODEL_BASE" not in values, "project model access")
+            _require(("HTTPS_PROXY" in values) == (project.network == "allowlist"), "worker network")
+    else:
+        _require(sum(s.startswith("agent-worker") for s in services) == count, "worker count")
+        _require(sum(s.startswith("mini-router-worker") for s in services) == count, "router count")
+        for slot in range(1, count + 1):
+            worker = services[f"agent-worker{slot}"]
+            values = worker["environment"]
+            _require(values["TEAM_WORKERS"] == str(count), "team size")
+            _require(values["AGENT_HARNESS"] == "${AGENT_HARNESS:-" + project.team.harness + "}", "harness")
+            for key in ("LLM_MODEL", "HARNESS_VERSION", "REASONING_EFFORT"):
+                _require(values[key] == "${" + key + "-" + env[key] + "}", key)
+            _require(
+                not any(key in worker for key in ("networks", "network_mode", "privileged"))
+                and not any("docker.sock" in item for item in worker["volumes"]),
+                "worker isolation",
+            )
+            if "ports" in worker:
+                _require(
+                    project.swarm.ingress_enabled
+                    and all(str(p).startswith("127.0.0.1:") for p in worker["ports"]),
+                    "loopback preview ingress",
+                )
+            _require("CONNIVE_MODEL_BASE" not in values, "project model access")
+            _require(("HTTPS_PROXY" in values) == (project.network == "allowlist"), "worker network")
     _require(("egress-filter" in services) == (project.network == "allowlist"), "egress filter")
     _require(env["CONNIVE_ALLOW_DOMAINS"] == "", "extra allowed domains")
     _require(all(stack["networks"][n]["internal"] is True for n in ("default", "ci")), "internal networks")
@@ -104,10 +139,14 @@ def _check_stack(project: Project, env: dict, stack: dict) -> None:
     proxy = services["egress-proxy"]["environment"]
     _require(
         proxy["UPSTREAM_MAX_MODEL_TOKENS"] == str(project.limits.max_model_tokens)
-        and proxy["UPSTREAM_AGENT_HARNESS"] == "${AGENT_HARNESS:-" + project.team.harness + "}"
         and "UPSTREAM_RAW_ROUTES" not in proxy,
         "proxy limits and routes",
     )
+    if not project.team.agents:
+        _require(
+            proxy["UPSTREAM_AGENT_HARNESS"] == "${AGENT_HARNESS:-" + project.team.harness + "}",
+            "proxy harness",
+        )
 
 
 def _verify_render(work: Path, project: Project, source: Source, result: dict) -> dict:
@@ -118,8 +157,11 @@ def _verify_render(work: Path, project: Project, source: Source, result: dict) -
         meta["base_sha"] == meta["team_base"] == source.base_sha and commit(seed, "HEAD^") == source.base_sha,
         "pinned base",
     )
+    expected_files = [WORKFLOW]
+    if project.swarm.human:
+        expected_files.append(".gitea/CODEOWNERS")
     _require(
-        meta["connive_files"] == changed_files(seed, source.base_sha, "HEAD") == [WORKFLOW],
+        sorted(meta["connive_files"]) == sorted(changed_files(seed, source.base_sha, "HEAD")) == sorted(expected_files),
         "internal workflow",
     )
     _require(
@@ -153,14 +195,16 @@ def _verify_render(work: Path, project: Project, source: Source, result: dict) -
         and params["max_model_tokens"] == project.limits.max_model_tokens,
         "token limit",
     )
-    _require(round(float(env["HOURS"]) * 3600) == project.limits.duration_seconds, "duration")
-    _require(
-        env["AGENT_HARNESS"] == project.team.harness
-        and env["LLM_MODEL"] == project.team.model
-        and env["HARNESS_VERSION"] == project.team.harness_version
-        and env["REASONING_EFFORT"] == project.team.reasoning_effort,
-        "model settings",
-    )
+    if project.limits.duration != "unbounded":
+        _require(round(float(env["HOURS"]) * 3600) == project.limits.duration_seconds, "duration")
+    if not project.team.agents:
+        _require(
+            env["AGENT_HARNESS"] == project.team.harness
+            and env["LLM_MODEL"] == project.team.model
+            and env["HARNESS_VERSION"] == project.team.harness_version
+            and env["REASONING_EFFORT"] == project.team.reasoning_effort,
+            "model settings",
+        )
     _check_stack(project, env, yaml.safe_load((work / "compose.yaml").read_bytes()))
 
     workflow = seed / WORKFLOW
@@ -171,18 +215,23 @@ def _verify_render(work: Path, project: Project, source: Source, result: dict) -
     _require(params["acceptance_final"] == list(project.verification.main_commands), "final commands")
     kickoff = (work / "prompts/kickoff.txt").read_text(encoding="utf-8")
     _require(project.goal in kickoff and source.base_sha in kickoff, "kickoff")
-    for number in range(1, project.team.workers + 1):
-        role = (work / f"prompts/worker{number}.md").read_text(encoding="utf-8")
+    duration_label = (
+        "unbounded duration"
+        if project.limits.duration == "unbounded"
+        else f"{project.limits.duration_seconds} seconds"
+    )
+    for spec in project.team.roster:
+        role = (work / f"prompts/{spec.name}.md").read_text(encoding="utf-8")
         _require(
             all(
                 text in role
                 for text in (
-                    f"connive-worker{number}",
+                    f"connive-{spec.name}",
                     project.goal,
                     "Local delivery only",
                     *project.verification.main_commands,
                     f"USD {project.limits.budget_usd}",
-                    f"{project.limits.duration_seconds} seconds",
+                    duration_label,
                     f"{project.limits.max_model_tokens} model tokens",
                 )
             ),

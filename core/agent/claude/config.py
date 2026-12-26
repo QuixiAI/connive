@@ -15,11 +15,16 @@ TOOLS = ('Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Skill
          'TodoWrite', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate')
 
 
+def is_composable():
+    return os.environ.get('HARNESS_MODE', 'benchmark').strip().lower() == 'composable'
+
+
 def config_dir():
     return Path(os.environ.get('CLAUDE_CONFIG_DIR', str(Path.home() / '.claude')))
 
 
 def native_environment(settings):
+    composable = is_composable()
     if os.environ.get('CLAUDE_PROVIDER_WIRE_API', 'messages') != 'messages':
         raise ValueError('Claude Code requires the native Messages API')
     base = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')
@@ -32,15 +37,18 @@ def native_environment(settings):
         'ANTHROPIC_SMALL_FAST_MODEL': settings.model,
         'CLAUDE_CONFIG_DIR': str(config_dir()), 'DISABLE_AUTOUPDATER': '1',
         'DISABLE_TELEMETRY': '1', 'DISABLE_ERROR_REPORTING': '1',
-        'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC': '1', 'ENABLE_CLAUDEAI_MCP_SERVERS': 'false',
-        # No sub-agents: the CLI tool allowlist leaves out the Agent tool, and without base-agent
-        # definitions a forked skill has no agent to run in (skill_guard.py refuses forks too).
-        'ENABLE_TOOL_SEARCH': 'false', 'CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS': '1',
+        'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC': '1',
+        'ENABLE_TOOL_SEARCH': 'false',
         'CLAUDE_CODE_MAX_CONTEXT_TOKENS': str(settings.prompt_tokens),
         'MAX_MCP_OUTPUT_TOKENS': str(settings.tool_output_tokens),
         'BASH_MAX_OUTPUT_LENGTH': str(min(settings.tool_output_bytes, 150000)),
         'API_TIMEOUT_MS': str(REQUEST_TIMEOUT_MS), 'MCP_TIMEOUT': '180000', 'MCP_TOOL_TIMEOUT': '180000',
     }
+    if not composable:
+        # No sub-agents: the CLI tool allowlist leaves out the Agent tool, and without base-agent
+        # definitions a forked skill has no agent to run in (skill_guard.py refuses forks too).
+        values['ENABLE_CLAUDEAI_MCP_SERVERS'] = 'false'
+        values['CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS'] = '1'
     if settings.output_tokens is not None:
         values['CLAUDE_CODE_MAX_OUTPUT_TOKENS'] = str(settings.output_tokens)
     if settings.compact_fraction is not None:
@@ -50,17 +58,40 @@ def native_environment(settings):
 
 
 def configure(mcp_config=None):
+    composable = is_composable()
     settings = load_config()
     env = native_environment(settings)
     directory = config_dir()
-    # Skills run inline; a skill that would fork into a sub-agent is refused before it starts.
-    guard = {'matcher': 'Skill', 'hooks': [{'type': 'command',
-             'command': 'python3 ' + str(Path(__file__).resolve().with_name('skill_guard.py'))}]}
-    write_private(directory / 'settings.json', {'model': settings.model,
-        'effortLevel': settings.reasoning_effort, 'autoMemoryEnabled': False,
-        'bashOutputMaxChars': min(settings.tool_output_bytes, 150000), 'env': env,
-        'hooks': {'PreToolUse': [guard]}})
+    existing_settings = {}
+    if composable and (directory / 'settings.json').is_file():
+        try:
+            loaded = json.loads((directory / 'settings.json').read_text())
+            if isinstance(loaded, dict):
+                existing_settings = loaded
+        except (OSError, ValueError):
+            existing_settings = {}
+    merged_settings = {
+        **existing_settings,
+        'model': settings.model,
+        'effortLevel': settings.reasoning_effort,
+        'bashOutputMaxChars': min(settings.tool_output_bytes, 150000),
+        'env': {**(existing_settings.get('env') if isinstance(existing_settings.get('env'), dict) else {}), **env},
+    }
+    if not composable:
+        # Skills run inline; a skill that would fork into a sub-agent is refused before it starts.
+        guard = {'matcher': 'Skill', 'hooks': [{'type': 'command',
+                 'command': 'python3 ' + str(Path(__file__).resolve().with_name('skill_guard.py'))}]}
+        merged_settings['autoMemoryEnabled'] = False
+        merged_settings['hooks'] = {'PreToolUse': [guard]}
+    write_private(directory / 'settings.json', merged_settings)
     servers = {}
+    if composable and (directory / 'mcp.json').is_file():
+        try:
+            loaded_mcp = json.loads((directory / 'mcp.json').read_text())
+            if isinstance(loaded_mcp, dict) and isinstance(loaded_mcp.get('mcpServers'), dict):
+                servers.update(loaded_mcp['mcpServers'])
+        except (OSError, ValueError):
+            pass
     if mcp_config is not None:
         for name, source in json.loads(Path(mcp_config).read_text())['mcpServers'].items():
             servers[name] = {key: source[key] for key in ('type', 'command', 'args', 'env', 'cwd') if key in source}

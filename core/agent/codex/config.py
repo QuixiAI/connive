@@ -7,9 +7,14 @@ import os
 from pathlib import Path
 import re
 import sys
+import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from harness_config import INFERENCE_MAX_RETRIES, REQUEST_TIMEOUT_MS, load_config, write_private
+
+
+def is_composable():
+    return os.environ.get('HARNESS_MODE', 'benchmark').strip().lower() == 'composable'
 
 
 # The bridge's per-generation variables that the board server reads (core/agent/mcp/board.cjs).
@@ -36,7 +41,20 @@ def configure(mcp_config=None, deny_tools=None):
         base_url += '/v1'
     if os.environ.get('CODEX_PROVIDER_WIRE_API', 'responses') != 'responses':
         raise ValueError('Codex experiments require CODEX_PROVIDER_WIRE_API=responses')
+    composable = is_composable()
+    codex_dir = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex')))
+    existing = {}
+    existing_path = codex_dir / 'config.toml'
+    if composable and existing_path.is_file():
+        try:
+            loaded = tomllib.loads(existing_path.read_text(encoding='utf-8'))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except (OSError, ValueError):
+            existing = {}
+
     config = {
+        **existing,
         'model': settings.model,
         'model_provider': 'connive', 'model_reasoning_effort': settings.reasoning_effort,
         'model_context_window': settings.prompt_tokens, 'approval_policy': 'never',
@@ -46,29 +64,33 @@ def configure(mcp_config=None, deny_tools=None):
         'project_doc_max_bytes': 1048576,
         'background_terminal_max_timeout': REQUEST_TIMEOUT_MS,
         # Docker, the worker UID and reference file permissions provide isolation.
-        'sandbox_mode': 'danger-full-access', 'web_search': 'disabled',
+        'sandbox_mode': 'danger-full-access',
         'check_for_update_on_startup': False,
         'analytics': {'enabled': False}, 'feedback': {'enabled': False},
-        'agents': {'enabled': False},
-        'features': {'multi_agent': False, 'goals': False, 'apps': False, 'tool_suggest': False,
-                     'api_key_model_discovery': False, 'enable_request_compression': False,
-                     'daemon_auto_start': False},
-        'model_providers': {'connive': {
-            'name': 'Connive', 'base_url': base_url, 'wire_api': 'responses',
-            'env_key': 'CODEX_PROVIDER_API_KEY', 'requires_openai_auth': False,
-            'supports_websockets': False,
-            'request_max_retries': INFERENCE_MAX_RETRIES,
-            'stream_max_retries': INFERENCE_MAX_RETRIES,
-            'stream_idle_timeout_ms': REQUEST_TIMEOUT_MS,
-        }},
+        'model_providers': {**(existing.get('model_providers') if isinstance(existing.get('model_providers'), dict) else {}),
+            'connive': {
+                'name': 'Connive', 'base_url': base_url, 'wire_api': 'responses',
+                'env_key': 'CODEX_PROVIDER_API_KEY', 'requires_openai_auth': False,
+                'supports_websockets': False,
+                'request_max_retries': INFERENCE_MAX_RETRIES,
+                'stream_max_retries': INFERENCE_MAX_RETRIES,
+                'stream_idle_timeout_ms': REQUEST_TIMEOUT_MS,
+            }},
     }
+    if not composable:
+        config['web_search'] = 'disabled'
+        config['agents'] = {'enabled': False}
+        config['features'] = {'multi_agent': False, 'goals': False, 'apps': False, 'tool_suggest': False,
+                              'api_key_model_discovery': False, 'enable_request_compression': False,
+                              'daemon_auto_start': False}
     verbosity = os.environ.get('CODEX_MODEL_VERBOSITY', '').strip()
     if verbosity:
         config['model_verbosity'] = verbosity
     if settings.compact_tokens is not None:
         config['model_auto_compact_token_limit'] = settings.compact_tokens
         config['model_auto_compact_token_limit_scope'] = 'total'
-    servers = {}
+    servers = (dict(existing.get('mcp_servers'))
+               if composable and isinstance(existing.get('mcp_servers'), dict) else {})
     if mcp_config is not None:
         for name, server in json.loads(Path(mcp_config).read_text())['mcpServers'].items():
             timeout = float(server.get('timeout', 180000)) / 1000
@@ -90,7 +112,6 @@ def configure(mcp_config=None, deny_tools=None):
                     servers[server].setdefault('disabled_tools', []).append(tool)
     if servers:
         config['mcp_servers'] = servers
-    codex_dir = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex')))
     write_private(codex_dir / 'config.toml', '\n'.join(toml(config)) + '\n')
     return config
 

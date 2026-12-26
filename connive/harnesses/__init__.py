@@ -1,0 +1,66 @@
+"""Agent harness registry, presets, provisioning, auth, probing and interactive wizard."""
+
+from .presets import PRESETS, build_ori_wrapper, custom_spec, discover_installed, find_binary, preset_spec
+from .registry import (
+    DEFAULT_REGISTRY_FILENAME,
+    get_harness,
+    list_harnesses,
+    load_registry,
+    registry_path,
+    remove_harness,
+    save_registry,
+    upsert_harness,
+)
+from .schema import (
+    EXECUTION_MODES,
+    MCP_SERVER_NAME,
+    MCP_STRATEGIES,
+    PROTOCOL_KINDS,
+    SKILL_NAME,
+    SKILL_VERSION,
+    CheckOutcome,
+    HarnessSpec,
+    LinkReport,
+    McpInstallSpec,
+)
+from .wizard import (
+    check_registered,
+    format_agents_table,
+    format_link_report,
+    link_harness,
+    run_wizard,
+    unlink_harness,
+)
+
+__all__ = [
+    "DEFAULT_REGISTRY_FILENAME",
+    "EXECUTION_MODES",
+    "MCP_SERVER_NAME",
+    "MCP_STRATEGIES",
+    "PRESETS",
+    "PROTOCOL_KINDS",
+    "SKILL_NAME",
+    "SKILL_VERSION",
+    "CheckOutcome",
+    "HarnessSpec",
+    "LinkReport",
+    "McpInstallSpec",
+    "build_ori_wrapper",
+    "check_registered",
+    "custom_spec",
+    "discover_installed",
+    "find_binary",
+    "format_agents_table",
+    "format_link_report",
+    "get_harness",
+    "link_harness",
+    "list_harnesses",
+    "load_registry",
+    "preset_spec",
+    "registry_path",
+    "remove_harness",
+    "run_wizard",
+    "save_registry",
+    "unlink_harness",
+    "upsert_harness",
+]

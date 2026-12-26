@@ -19,10 +19,18 @@ from __future__ import annotations
 from ..infra.config import SkillConfig
 
 
-def register_worker(config: SkillConfig) -> None:
+def register_worker(config: SkillConfig, *, coordination: str = 'peer') -> None:
     """Give `config` the worker's role (prompt `agents`, with the task's parts ${WORKER_<NAME>}) and kickoff
-    (prompt `kickoff`, ${TASK_BRIEF})."""
-    config.prompt_defaults(PROMPTS, parts={'agents': 'WORKER'})
+    (prompt `kickoff`, ${TASK_BRIEF}). For `coordination='lead'`, uses Lead+Subagent coordination wording."""
+    prompts = dict(PROMPTS)
+    if coordination == 'lead':
+        prompts['agents'] = prompts['agents'].replace(
+            'The coders are all equal. You claim what to build, you build it, you merge it, and you choose\n'
+            'the next thing.',
+            'This team is coordinated by a Lead agent. Check the shared board for the Lead\'s `PLAN_READY`\n'
+            'decomposition, claim your assigned track, build and test it, and open a PR for Lead review.',
+        )
+    config.prompt_defaults(prompts, parts={'agents': 'WORKER'})
 
 
 # ---- The skill's own texts. A task's prompt of the same name (tasks/<task>/prompts/<name>.txt, or

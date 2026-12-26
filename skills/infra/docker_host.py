@@ -1204,6 +1204,32 @@ class DockerHost(Host):
                 self.docker.run('network', 'connect', '--alias', proxy, name, container, timeout=120)
         return name
 
+    def spawn_worker(self, spec: dict[str, Any]) -> dict[str, Any]:
+        """Provision a dynamic worker identity on secret-service and register it on board-service."""
+        name = str(spec.get('name') or '').strip()
+        if not name:
+            raise SkillError('spawn_worker requires spec["name"]')
+        max_workers = int((self.options or {}).get('max_workers') or max(len(self.config.workers), 16))
+        if len(self.slots()) >= max_workers:
+            raise SkillError(f'max_workers ({max_workers}) reached')
+        code, identity = self.relay.request(
+            'POST',
+            f'http://127.0.0.1:8650/identities/{name}/provision',
+            body={'template_worker': spec.get('template_worker')},
+            timeout=60.0,
+        )
+        if code != 200 or not isinstance(identity, dict):
+            raise HostFailure(f'secret-service provision failed for {name}: HTTP {code}')
+        self.relay.request(
+            'POST',
+            'http://board-service:8660/system/members',
+            body={'agent': name, 'boards': [self.board_id]},
+            timeout=30.0,
+        )
+        if name not in self.config.workers:
+            self.config.workers.append(name)
+        return {'name': name, 'identity': identity}
+
     def shutdown(self) -> None:
         with self.lock:
             envs = list(self.envs)

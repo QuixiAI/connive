@@ -316,6 +316,10 @@ class Host:
         False when the slot no longer has that account."""
         raise NotImplementedError
 
+    def spawn_worker(self, spec: dict[str, Any]) -> dict[str, Any]:
+        """Dynamically provision and register a new worker slot, enforcing max_workers."""
+        raise NotImplementedError
+
     def head(self) -> str:
         return '0' * 40
 

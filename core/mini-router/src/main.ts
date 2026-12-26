@@ -177,6 +177,8 @@ async function main(): Promise<void> {
     ...(env.boardServiceUrl ? { baseUrl: env.boardServiceUrl } : {}),
     agent: env.agent,
     boardIds: env.boardIds,
+    ...(process.env.MCP_BOARD ? { mcpBoardPrefix: process.env.MCP_BOARD } : {}),
+    ...(process.env.BOARD_TOKEN ? { boardToken: process.env.BOARD_TOKEN } : {}),
     log: (lvl, msg, err) => log(lvl, `[board] ${msg}`, err),
   });
   if (board.enabled) {

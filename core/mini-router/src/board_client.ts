@@ -8,6 +8,8 @@ export interface BoardClientOpts {
   baseUrl?: string;
   agent: string;
   boardIds: string[];
+  mcpBoardPrefix?: string;
+  boardToken?: string;
   log?: (level: "info" | "warn" | "error", msg: string, err?: unknown) => void;
 }
 
@@ -15,12 +17,16 @@ export class BoardClient {
   private readonly baseUrl?: string;
   private readonly agent: string;
   private readonly boardIds: string[];
+  private readonly mcpBoardPrefix?: string;
+  private readonly boardToken?: string;
   private readonly log: (level: "info" | "warn" | "error", msg: string, err?: unknown) => void;
 
   constructor(opts: BoardClientOpts) {
     this.baseUrl = opts.baseUrl?.replace(/\/+$/, "") || undefined;
     this.agent = opts.agent;
     this.boardIds = opts.boardIds.filter(Boolean);
+    this.mcpBoardPrefix = opts.mcpBoardPrefix || undefined;
+    this.boardToken = opts.boardToken || undefined;
     this.log = opts.log ?? (() => {});
   }
 
@@ -72,12 +78,18 @@ export class BoardClient {
     // Snapshot returns unread gists across boards; full reads are a fallback.
     const out = new Map<string, string>();
     const missing = () => new Set(this.boardIds.filter((b) => !out.has(b)));
+    const prefixQs = this.mcpBoardPrefix ? `&prefix=${encodeURIComponent(this.mcpBoardPrefix)}` : "";
+    const headers: Record<string, string> = this.boardToken
+      ? { Authorization: `Bearer ${this.boardToken}` }
+      : {};
     const qs =
       `?viewer=${encodeURIComponent(this.agent)}` +
-      `&boards=${encodeURIComponent(this.boardIds.join(","))}` + (fresh ? "&fresh=true" : "");
+      `&boards=${encodeURIComponent(this.boardIds.join(","))}` +
+      (fresh ? "&fresh=true" : "") +
+      prefixQs;
     try {
       const res = await fetch(`${this.baseUrl}/snapshot${qs}`,
-        { method: "GET", signal: AbortSignal.timeout(BOARD_READ_TIMEOUT_MS) });
+        { method: "GET", headers, signal: AbortSignal.timeout(BOARD_READ_TIMEOUT_MS) });
       if (res.ok) {
         const body = (await res.json()) as {
           boards?: Record<string, { rendered?: string }>;
@@ -97,8 +109,8 @@ export class BoardClient {
       try {
         const url =
           `${this.baseUrl}/board/${encodeURIComponent(boardId)}/read` +
-          `?viewer=${encodeURIComponent(this.agent)}`;
-        const res = await fetch(url, { method: "GET", signal: AbortSignal.timeout(BOARD_READ_TIMEOUT_MS) });
+          `?viewer=${encodeURIComponent(this.agent)}${prefixQs}`;
+        const res = await fetch(url, { method: "GET", headers, signal: AbortSignal.timeout(BOARD_READ_TIMEOUT_MS) });
         if (res.ok) {
           const body = (await res.json()) as { rendered?: string };
           out.set(boardId, body.rendered ?? "");
